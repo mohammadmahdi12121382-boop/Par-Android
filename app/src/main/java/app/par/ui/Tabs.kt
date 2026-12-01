@@ -142,18 +142,36 @@ private fun AutoProgress() {
     val cur by Automator.current.collectAsState()
     if (!running) return
     GlassCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
-            Column {
-                T(tr(fa, "در حال کار… ", "Working… ") + num(fa, done) + "/" + num(fa, total), 15.sp, FontWeight.SemiBold)
-                T(cur ?: "", 13.sp, FontWeight.Normal)
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
+                Column {
+                    T(tr(fa, "در حال کار… ", "Working… ") + num(fa, done) + "/" + num(fa, total), 15.sp, FontWeight.SemiBold)
+                    T(cur ?: "", 13.sp, FontWeight.Normal)
+                }
             }
+            Spacer(Modifier.height(10.dp))
+            GlassButton(tr(fa, "توقف", "Stop"), accent = Color(0xFFFF6B4A)) { Automator.cancel() }
         }
     }
 }
 
+/** فقط برنامه‌هایی که بیشتر از ۲ مگابایت کش دارن (کش‌های ریز ارزش رفت‌وبرگشت ندارن). */
 private fun cacheJobs(list: List<AppCache>, limit: Int) =
-    list.take(limit).map { Automator.Job(Automator.Kind.CLEAR_CACHE, it.pkg, it.label) }
+    list.filter { it.bytes > 2L * 1048576 }.take(limit)
+        .map { Automator.Job(Automator.Kind.CLEAR_CACHE, it.pkg, it.label) }
+
+/** کارها رو شروع می‌کنه؛ اگه حالت خودکار روشن نیست، صفحه‌ی روشن کردنش رو باز می‌کنه. */
+private fun runJobs(ctx: Context, fa: Boolean, jobs: List<Automator.Job>) {
+    when {
+        Automator.service == null -> ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        !Automator.start(jobs) -> Toast.makeText(
+            ctx,
+            tr(fa, "کاری برای انجام نیست (یا تازه انجام شده)", "Nothing to do (or just done)"),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+}
 
 // ═════════════════════ خانه ═════════════════════
 
@@ -338,9 +356,7 @@ fun CleanTab(onChanged: () -> Unit) {
                         else tr(fa, "اول حالت خودکار رو روشن کن", "Turn on automatic mode first"),
                         accent = Mint, enabled = !running && list.isNotEmpty()
                     ) {
-                        if (!Automator.start(cacheJobs(list, 15))) {
-                            ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        }
+                        runJobs(ctx, fa, cacheJobs(list, 10))
                     }
                     Spacer(Modifier.height(4.dp))
                     T(
@@ -520,7 +536,7 @@ fun BoostTab(mem: Mem, onChanged: () -> Unit) {
                                 else tr(fa, "اول حالت خودکار رو روشن کن", "Turn on automatic mode first"),
                                 enabled = !running && (targets.isNotEmpty() || !auto)
                             ) {
-                                if (!Automator.start(stopJobs(targets))) ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                runJobs(ctx, fa, stopJobs(targets))
                             }
                             Spacer(Modifier.height(4.dp))
                             T(
@@ -617,21 +633,42 @@ fun NetTab() {
     var speed by remember { mutableDoubleStateOf(0.0) }
     var ping by remember { mutableIntStateOf(-2) } // -2 هنوز نسنجیده، -1 ناموفق
     var failed by remember { mutableStateOf(false) }
+    val autoRun by Automator.running.collectAsState()
     var canWrite by remember { mutableStateOf(Dns.canWrite(ctx)) }
-    var dnsMode by remember { mutableStateOf(if (canWrite) Dns.mode(ctx) else null) }
-    var dnsHost by remember { mutableStateOf(if (canWrite) Dns.host(ctx) else null) }
+    var auto by remember { mutableStateOf(Automator.isEnabled(ctx)) }
+    var dnsMode by remember { mutableStateOf(Dns.mode(ctx)) }
+    var dnsHost by remember { mutableStateOf(Dns.host(ctx)) }
+    var wanted by remember { mutableStateOf<String?>(null) } // آدرسی که از خودکار خواستیم
     val frac by animateFloatAsState((speed / 100.0).coerceIn(0.0, 1.0).toFloat(), tween(400), label = "gauge")
 
-    OnResume {
+    fun reread() {
         canWrite = Dns.canWrite(ctx)
-        dnsMode = if (canWrite) Dns.mode(ctx) else null
-        dnsHost = if (canWrite) Dns.host(ctx) else null
-    }
-
-    fun applyDns(host: String?) {
-        val ok = if (host == null) Dns.automatic(ctx) else Dns.use(ctx, host)
+        auto = Automator.isEnabled(ctx)
         dnsMode = Dns.mode(ctx)
         dnsHost = Dns.host(ctx)
+    }
+    OnResume { reread() }
+
+    // وقتی کار خودکار تموم شد، ببین DNS واقعاً عوض شده یا نه
+    LaunchedEffect(autoRun) {
+        if (!autoRun && wanted != null) {
+            delay(500)
+            reread()
+            val w = wanted
+            wanted = null
+            val ok = if (w == "") dnsMode != "hostname" else (dnsMode == "hostname" && dnsHost == w)
+            Toast.makeText(
+                ctx,
+                if (ok) tr(fa, "DNS عوض شد ✓", "DNS changed ✓")
+                else tr(fa, "نشد؛ پایین‌تر دستی تنظیمش کن", "Didn't work; set it by hand below"),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun applyDirect(host: String?) {
+        val ok = if (host == null) Dns.automatic(ctx) else Dns.use(ctx, host)
+        reread()
         Toast.makeText(
             ctx,
             if (ok) tr(fa, "DNS عوض شد ✓", "DNS changed ✓") else tr(fa, "اجازه نبود", "Permission missing"),
@@ -639,7 +676,15 @@ fun NetTab() {
         ).show()
     }
 
+    fun applyAuto(host: String, name: String) {
+        wanted = host
+        runJobs(ctx, fa, listOf(Automator.Job(Automator.Kind.SET_DNS, host, name)))
+        if (!Automator.running.value) wanted = null
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AutoProgress()
+
         GlassCard {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
@@ -693,51 +738,52 @@ fun NetTab() {
                     14.sp, FontWeight.Normal
                 )
                 Spacer(Modifier.height(10.dp))
-                if (canWrite) {
-                    val now = when (dnsMode) {
-                        "hostname" -> dnsHost ?: "?"
-                        "opportunistic" -> tr(fa, "خودکار", "Automatic")
-                        "off" -> tr(fa, "خاموش", "Off")
-                        else -> "—"
-                    }
-                    DarkPill(tr(fa, "الان: ", "Now: ") + now)
-                    Spacer(Modifier.height(10.dp))
+                val now = when (dnsMode) {
+                    "hostname" -> dnsHost ?: "?"
+                    "opportunistic" -> tr(fa, "خودکار", "Automatic")
+                    "off" -> tr(fa, "خاموش", "Off")
+                    else -> "—"
+                }
+                DarkPill(tr(fa, "الان: ", "Now: ") + now)
+                Spacer(Modifier.height(10.dp))
+                if (canWrite || auto) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassButton("Cloudflare", accent = Mint) { applyDns(Dns.CLOUDFLARE) }
-                        GlassButton("Google", accent = Mint) { applyDns(Dns.GOOGLE) }
+                        GlassButton("Cloudflare", accent = Mint, enabled = !autoRun) {
+                            if (canWrite) applyDirect(Dns.CLOUDFLARE) else applyAuto(Dns.CLOUDFLARE, "Cloudflare DNS")
+                        }
+                        GlassButton("Google", accent = Mint, enabled = !autoRun) {
+                            if (canWrite) applyDirect(Dns.GOOGLE) else applyAuto(Dns.GOOGLE, "Google DNS")
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
-                    GlassButton(tr(fa, "برگردون به حالت عادی", "Back to default")) { applyDns(null) }
+                    GlassButton(tr(fa, "برگردون به حالت عادی", "Back to default"), enabled = !autoRun) {
+                        if (canWrite) applyDirect(null) else applyAuto("", tr(fa, "DNS عادی", "Default DNS"))
+                    }
+                    if (!canWrite) {
+                        Spacer(Modifier.height(6.dp))
+                        T(
+                            tr(fa, "پَر خودش تنظیمات رو باز می‌کنه و DNS رو وارد می‌کنه (حدود ۱۵ ثانیه). دستت رو نزن.",
+                                "Par opens Settings and enters the DNS itself (about 15 seconds). Don't touch the screen."),
+                            12.sp, FontWeight.Normal
+                        )
+                    }
                 } else {
                     T(
-                        tr(fa,
-                            "اندروید فقط با یک دستور (یک بار) اجازه‌ی عوض کردن DNS رو به برنامه می‌ده. این دستور رو از یه کامپیوتر (با USB debugging روشن) بزن، بعد برگرد اینجا:",
-                            "Android only lets an app change DNS after a one-time command. Run this from a computer (USB debugging on), then come back:"),
+                        tr(fa, "برای اینکه پَر خودش DNS رو عوض کنه، «حالت خودکار» رو روشن کن (کارت پایین). یا دستی:",
+                            "Turn on Automatic mode (card below) so Par can change DNS for you. Or by hand:"),
                         13.sp, FontWeight.Normal
                     )
-                    Spacer(Modifier.height(8.dp))
-                    val cmd = Dns.adbCommand(ctx)
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = 0.28f))
-                            .padding(12.dp)
-                    ) { T(cmd, 12.sp, FontWeight.Normal) }
-                    Spacer(Modifier.height(8.dp))
-                    GlassButton(tr(fa, "کپی دستور", "Copy command")) {
-                        ctx.copy(cmd)
-                        Toast.makeText(ctx, tr(fa, "کپی شد", "Copied"), Toast.LENGTH_SHORT).show()
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    T(tr(fa, "یا دستی:", "Or by hand:"), 13.sp, FontWeight.SemiBold)
-                    Spacer(Modifier.height(6.dp))
-                    DnsRow("Cloudflare", Dns.CLOUDFLARE)
-                    Spacer(Modifier.height(8.dp))
-                    DnsRow("Google", Dns.GOOGLE)
                 }
+                Spacer(Modifier.height(14.dp))
+                T(tr(fa, "دستی (اگه خودکار نشد):", "By hand (if automatic fails):"), 13.sp, FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                DnsRow("Cloudflare", Dns.CLOUDFLARE)
+                Spacer(Modifier.height(8.dp))
+                DnsRow("Google", Dns.GOOGLE)
             }
         }
+
+        if (!canWrite && !auto) AutoModeCard(false)
     }
 }
 
