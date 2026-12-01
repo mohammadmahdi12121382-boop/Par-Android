@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">پَر</string>
+    <string name="accessibility_desc">پَر با این دسترسی فقط وقتی خودت دکمه‌ی پاک‌سازی/توقف رو می‌زنی، صفحه‌ی تنظیمات برنامه‌ها رو باز می‌کنه و «Clear cache» یا «Force stop» رو لمس می‌کنه. هیچ داده‌ای نمی‌خونه و هیچ‌جا نمی‌فرسته. / Par uses this only after you tap clean or stop: it opens app settings and taps Clear cache or Force stop. It reads and sends no data.</string>
 </resources>

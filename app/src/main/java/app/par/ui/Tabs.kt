@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,13 +48,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.par.engine.AppCache
+import app.par.engine.AppUse
+import app.par.engine.Automator
 import app.par.engine.Booster
 import app.par.engine.Cleaner
+import app.par.engine.Dns
+import app.par.engine.Mem
 import app.par.engine.NetTest
+import app.par.engine.Usage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val Mint = Color(0xFF3DDC84)
 
 private fun Context.openSafely(intent: Intent) {
     try {
@@ -62,21 +70,99 @@ private fun Context.openSafely(intent: Intent) {
         try {
             startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {
-            Toast.makeText(this, "این صفحه توی گوشی شما پیدا نشد", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Settings page not found", Toast.LENGTH_SHORT).show()
         }
     }
 }
+
+private fun Context.openApp(pkg: String) =
+    openSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+
+private fun Context.copy(text: String) {
+    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("par", text))
+}
+
+// ═════════════════ کارت «حالت خودکار» (سرویس دسترسی) ═════════════════
+
+@Composable
+private fun AutoModeCard(enabled: Boolean) {
+    val ctx = LocalContext.current
+    val fa = LocalFa.current
+    GlassCard {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                T(if (enabled) "✅" else "⚙️", 20.sp)
+                T(tr(fa, "حالت خودکار", "Automatic mode"), 16.sp, FontWeight.Bold)
+            }
+            Spacer(Modifier.height(6.dp))
+            if (enabled) {
+                T(
+                    tr(fa, "روشنه. پَر می‌تونه خودش کش رو پاک کنه و برنامه‌ها رو متوقف کنه.",
+                        "On. Par can clear caches and stop apps by itself."),
+                    14.sp, FontWeight.Normal
+                )
+            } else {
+                T(
+                    tr(fa,
+                        "برای اینکه پَر خودش کش برنامه‌ها رو پاک کنه، باید «پَر» رو توی تنظیمات دسترسی‌پذیری روشن کنی. فقط وقتی دکمه رو می‌زنی کار می‌کنه.\n" +
+                            "اگه اندروید گفت «Restricted setting»: تنظیمات ← برنامه‌ها ← پَر ← ⋮ بالا ← «Allow restricted settings» و دوباره امتحان کن.",
+                        "Turn Par on in Accessibility settings so it can clear caches for you. It only acts when you tap a button.\n" +
+                            "If Android says \"Restricted setting\": Settings → Apps → Par → ⋮ → \"Allow restricted settings\", then try again."
+                    ),
+                    14.sp, FontWeight.Normal
+                )
+                Spacer(Modifier.height(10.dp))
+                GlassButton(tr(fa, "روشن کردن", "Turn on")) {
+                    ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoProgress() {
+    val fa = LocalFa.current
+    val running by Automator.running.collectAsState()
+    val done by Automator.done.collectAsState()
+    val total by Automator.total.collectAsState()
+    val cur by Automator.current.collectAsState()
+    if (!running) return
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
+            Column {
+                T(tr(fa, "در حال کار… ", "Working… ") + num(fa, done) + "/" + num(fa, total), 15.sp, FontWeight.SemiBold)
+                T(cur ?: "", 13.sp, FontWeight.Normal)
+            }
+        }
+    }
+}
+
+private fun cacheJobs(list: List<AppCache>, limit: Int) =
+    list.take(limit).map { Automator.Job(Automator.Kind.CLEAR_CACHE, it.pkg, it.label) }
 
 // ═════════════════════ خانه ═════════════════════
 
 @Composable
 fun HomeTab(onFinished: () -> Unit, onGo: (Int) -> Unit) {
     val ctx = LocalContext.current
+    val fa = LocalFa.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(OrbState.Idle) }
     var progress by remember { mutableStateOf(0f) }
-    var label by remember { mutableStateOf("با یک لمس گوشی رو بهینه کن") }
-    var result by remember { mutableStateOf<String?>(null) }
+    var step by remember { mutableIntStateOf(0) }
+    var res by remember { mutableStateOf<LongArray?>(null) } // رم، کش خود، تعداد بسته‌شده، تعداد کش‌پاک‌شده
+
+    val label = when (step) {
+        1 -> tr(fa, "در حال اسکن فایل‌های اضافه…", "Scanning junk files…")
+        2 -> tr(fa, "پاک کردن کش…", "Clearing cache…")
+        3 -> tr(fa, "پاک کردن کش برنامه‌های دیگه…", "Clearing other apps' cache…")
+        4 -> tr(fa, "بستن برنامه‌های پس‌زمینه…", "Closing background apps…")
+        5 -> tr(fa, "تموم شد! 🎉", "All done! 🎉")
+        else -> tr(fa, "با یک لمس گوشی رو بهینه کن", "Optimize your phone with one tap")
+    }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(6.dp))
@@ -84,46 +170,63 @@ fun HomeTab(onFinished: () -> Unit, onGo: (Int) -> Unit) {
             if (state == OrbState.Running) return@OptimizeOrb
             scope.launch {
                 state = OrbState.Running
-                result = null
-                progress = 0.1f
-                label = "در حال اسکن فایل‌های اضافه…"
+                res = null
+                step = 1; progress = 0.1f
                 delay(700)
 
-                progress = 0.45f
-                label = "پاک کردن کش…"
+                step = 2; progress = 0.35f
                 val cache = withContext(Dispatchers.IO) { Cleaner.clearOwn(ctx) }
-                delay(700)
+                delay(600)
 
-                progress = 0.75f
-                label = "بستن برنامه‌های پس‌زمینه…"
+                // پاک کردن کش بقیه‌ی برنامه‌ها، اگه حالت خودکار و دسترسی آماده باشه
+                var cleaned = 0L
+                if (Automator.service != null && Cleaner.hasUsageAccess(ctx)) {
+                    step = 3; progress = 0.55f
+                    val apps = withContext(Dispatchers.IO) { Cleaner.appCaches(ctx) }
+                    if (Automator.start(cacheJobs(apps, 10))) {
+                        cleaned = minOf(10, apps.size).toLong()
+                        delay(1500)
+                        while (Automator.running.value) delay(400)
+                    }
+                }
+
+                step = 4; progress = 0.8f
                 val before = Booster.mem(ctx).avail
                 val n = withContext(Dispatchers.IO) { Booster.boost(ctx) }
-                delay(1000)
+                delay(900)
                 val freed = (Booster.mem(ctx).avail - before).coerceAtLeast(0L)
 
                 progress = 1f
                 delay(500)
                 state = OrbState.Done
-                label = "تموم شد! 🎉"
-                result = "رم آزاد‌شده: ${fmtBytes(freed)}\nکش پاک‌شده: ${fmtBytes(cache)}\n${n.fa()} برنامه‌ی پس‌زمینه بسته شد"
+                step = 5
+                res = longArrayOf(freed, cache, n.toLong(), cleaned)
                 onFinished()
-                delay(4000)
+                delay(5000)
                 state = OrbState.Idle
                 progress = 0f
-                label = "با یک لمس گوشی رو بهینه کن"
+                step = 0
             }
         }
         Spacer(Modifier.height(14.dp))
-        T(label, 17.sp, FontWeight.SemiBold)
-        result?.let {
+        T(label, 17.sp, FontWeight.SemiBold, align = TextAlign.Center)
+        res?.let { r ->
             Spacer(Modifier.height(12.dp))
-            GlassCard { T(it, 15.sp, align = TextAlign.Start) }
+            GlassCard {
+                T(
+                    tr(fa, "رم آزادشده: ", "RAM freed: ") + fmtBytes(r[0], fa) + "\n" +
+                        tr(fa, "کش پاک‌شده: ", "Cache cleared: ") + fmtBytes(r[1], fa) + "\n" +
+                        tr(fa, "برنامه‌ی پس‌زمینه‌ی بسته‌شده: ", "Background apps closed: ") + num(fa, r[2].toInt()) +
+                        (if (r[3] > 0) "\n" + tr(fa, "برنامه‌ی کش‌پاک‌شده: ", "Apps' cache cleared: ") + num(fa, r[3].toInt()) else ""),
+                    15.sp, align = TextAlign.Start
+                )
+            }
         }
 
         Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickCard("🧹", "کش برنامه‌های دیگه", Modifier.weight(1f)) { onGo(1) }
-            QuickCard("🌐", "تست اینترنت", Modifier.weight(1f)) { onGo(3) }
+            QuickCard("🧹", tr(fa, "کش برنامه‌های دیگه", "Other apps' cache"), Modifier.weight(1f)) { onGo(1) }
+            QuickCard("🌐", tr(fa, "تست اینترنت", "Internet test"), Modifier.weight(1f)) { onGo(3) }
         }
     }
 }
@@ -147,9 +250,12 @@ private fun QuickCard(emoji: String, title: String, modifier: Modifier, onClick:
 @Composable
 fun CleanTab(onChanged: () -> Unit) {
     val ctx = LocalContext.current
+    val fa = LocalFa.current
     val scope = rememberCoroutineScope()
+    val running by Automator.running.collectAsState()
     var own by remember { mutableLongStateOf(Cleaner.ownCacheSize(ctx)) }
     var access by remember { mutableStateOf(Cleaner.hasUsageAccess(ctx)) }
+    var auto by remember { mutableStateOf(Automator.isEnabled(ctx)) }
     var apps by remember { mutableStateOf<List<AppCache>?>(null) }
     var scanning by remember { mutableStateOf(false) }
 
@@ -164,79 +270,99 @@ fun CleanTab(onChanged: () -> Unit) {
     OnResume {
         own = Cleaner.ownCacheSize(ctx)
         access = Cleaner.hasUsageAccess(ctx)
+        auto = Automator.isEnabled(ctx)
     }
-    LaunchedEffect(access) { if (access) scan() }
+    LaunchedEffect(access, running) { if (access && !running) { scan(); onChanged() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AutoProgress()
+
         GlassCard {
             Column {
-                T("کش خود برنامه", 15.sp)
-                T(fmtBytes(own), 30.sp, FontWeight.Bold)
+                T(tr(fa, "کش خود برنامه", "Par's own cache"), 15.sp)
+                T(fmtBytes(own, fa), 30.sp, FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
-                GlassButton("پاک کن", accent = Color(0xFF3DDC84)) {
+                GlassButton(tr(fa, "پاک کن", "Clear"), accent = Mint) {
                     scope.launch {
                         val freed = withContext(Dispatchers.IO) { Cleaner.clearOwn(ctx) }
                         own = Cleaner.ownCacheSize(ctx)
-                        Toast.makeText(ctx, "${fmtBytes(freed)} پاک شد", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, fmtBytes(freed, fa) + tr(fa, " پاک شد", " cleared"), Toast.LENGTH_SHORT).show()
                         onChanged()
                     }
                 }
             }
         }
 
+        AutoModeCard(auto)
+
         GlassCard {
             Column {
-                T("کش برنامه‌های دیگه", 15.sp)
+                T(tr(fa, "کش برنامه‌های دیگه", "Other apps' cache"), 15.sp)
                 Spacer(Modifier.height(6.dp))
                 if (!access) {
                     T(
-                        "اندروید اجازه نمی‌ده برنامه‌ها کش همدیگه رو پاک کنن، ولی من می‌تونم نشونت بدم کدوم برنامه چقدر کش داره و تا صفحه‌ی پاک کردنش ببرمت. برای دیدن حجم‌ها باید «دسترسی به اطلاعات مصرف» رو برای پَر روشن کنی.",
+                        tr(fa,
+                            "برای دیدن حجم کش هر برنامه، «دسترسی به اطلاعات مصرف» (Usage access) رو برای پَر روشن کن.",
+                            "To see each app's cache size, turn on Usage access for Par."),
                         14.sp, FontWeight.Normal
                     )
                     Spacer(Modifier.height(12.dp))
-                    GlassButton("روشن کردن دسترسی") {
+                    GlassButton(tr(fa, "روشن کردن دسترسی", "Grant access")) {
                         ctx.openSafely(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                     }
                 } else if (scanning || apps == null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
-                        T("در حال اسکن…")
+                        T(tr(fa, "در حال اسکن…", "Scanning…"))
                     }
                 } else {
                     val list = apps.orEmpty()
-                    T(fmtBytes(list.sumOf { it.bytes }), 30.sp, FontWeight.Bold)
-                    T("روی هر برنامه بزن ← «حافظه» ← «پاک کردن کش»", 13.sp, FontWeight.Normal)
+                    T(fmtBytes(list.sumOf { it.bytes }, fa), 30.sp, FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    GlassButton(
+                        if (auto) tr(fa, "پاک‌سازی خودکار همه", "Clean all automatically")
+                        else tr(fa, "اول حالت خودکار رو روشن کن", "Turn on automatic mode first"),
+                        accent = Mint, enabled = !running && list.isNotEmpty()
+                    ) {
+                        if (!Automator.start(cacheJobs(list, 15))) {
+                            ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    T(
+                        tr(fa, "حین کار، صفحه‌ی تنظیمات چند بار باز و بسته می‌شه؛ دستت رو نزن.",
+                            "Settings will flash open and shut while it works; don't touch the screen."),
+                        12.sp, FontWeight.Normal
+                    )
                     Spacer(Modifier.height(8.dp))
                     list.take(10).forEach { a ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    ctx.openSafely(
-                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}"))
-                                    )
-                                }
+                                .clickable { ctx.openApp(a.pkg) }
                                 .padding(vertical = 10.dp, horizontal = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             T(a.label, 15.sp)
-                            T(fmtBytes(a.bytes), 14.sp, FontWeight.SemiBold)
+                            T(fmtBytes(a.bytes, fa), 14.sp, FontWeight.SemiBold)
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    GlassButton("اسکن دوباره", accent = Color(0xFF3DDC84)) { scan() }
                 }
             }
         }
 
         GlassCard {
             Column {
-                T("حافظه‌ی گوشی", 15.sp)
+                T(tr(fa, "حافظه‌ی گوشی", "Phone storage"), 15.sp)
                 Spacer(Modifier.height(4.dp))
-                T("برای دیدن فایل‌های بزرگ و پاک کردنشون، صفحه‌ی حافظه‌ی خود اندروید رو باز کن.", 14.sp, FontWeight.Normal)
+                T(
+                    tr(fa, "برای دیدن فایل‌های بزرگ، صفحه‌ی حافظه‌ی خود اندروید رو باز کن.",
+                        "Open Android's storage page to see large files."),
+                    14.sp, FontWeight.Normal
+                )
                 Spacer(Modifier.height(10.dp))
-                GlassButton("باز کردن حافظه") {
+                GlassButton(tr(fa, "باز کردن حافظه", "Open storage")) {
                     ctx.openSafely(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
                 }
             }
@@ -244,20 +370,44 @@ fun CleanTab(onChanged: () -> Unit) {
     }
 }
 
-// ═════════════════════ سرعت ═════════════════════
+// ═════════════════════ سرعت و باتری ═════════════════════
 
 @Composable
-fun BoostTab(mem: app.par.engine.Mem, onChanged: () -> Unit) {
+fun BoostTab(mem: Mem, onChanged: () -> Unit) {
     val ctx = LocalContext.current
+    val fa = LocalFa.current
     val scope = rememberCoroutineScope()
+    val running by Automator.running.collectAsState()
     var busy by remember { mutableStateOf(false) }
+    var access by remember { mutableStateOf(Cleaner.hasUsageAccess(ctx)) }
+    var auto by remember { mutableStateOf(Automator.isEnabled(ctx)) }
+    var heavy by remember { mutableStateOf<List<AppUse>?>(null) }
+    var idle by remember { mutableStateOf<List<AppUse>>(emptyList()) }
     val used by animateFloatAsState(1f - mem.freeRatio, tween(700), label = "ram")
 
+    fun load() {
+        scope.launch {
+            withContext(Dispatchers.IO) { Usage.heavyToday(ctx) to Usage.rarelyUsed(ctx) }.let {
+                heavy = it.first
+                idle = it.second
+            }
+        }
+    }
+    OnResume {
+        access = Cleaner.hasUsageAccess(ctx)
+        auto = Automator.isEnabled(ctx)
+    }
+    LaunchedEffect(access, running) { if (access && !running) load() }
+
+    fun stopJobs(list: List<AppUse>) = list.map { Automator.Job(Automator.Kind.FORCE_STOP, it.pkg, it.label) }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AutoProgress()
+
         GlassCard {
             Column {
-                T("رم در حال استفاده", 15.sp)
-                T("٪${(used * 100).toInt().fa()}", 40.sp, FontWeight.Light)
+                T(tr(fa, "رم در حال استفاده", "RAM in use"), 15.sp)
+                T(pct(fa, (used * 100).toInt()), 40.sp, FontWeight.Light)
                 Spacer(Modifier.height(8.dp))
                 Box(
                     Modifier
@@ -271,15 +421,13 @@ fun BoostTab(mem: app.par.engine.Mem, onChanged: () -> Unit) {
                             .fillMaxWidth(used.coerceIn(0.02f, 1f))
                             .height(14.dp)
                             .clip(RoundedCornerShape(7.dp))
-                            .background(
-                                androidx.compose.ui.graphics.lerp(Color(0xFF3DDC84), Color(0xFFFF6B4A), used)
-                            )
+                            .background(androidx.compose.ui.graphics.lerp(Mint, Color(0xFFFF6B4A), used))
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                T("${fmtBytes(mem.total - mem.avail)} از ${fmtBytes(mem.total)}", 13.sp, FontWeight.Normal)
+                T(fmtBytes(mem.total - mem.avail, fa) + tr(fa, " از ", " of ") + fmtBytes(mem.total, fa), 13.sp, FontWeight.Normal)
                 Spacer(Modifier.height(12.dp))
-                GlassButton(if (busy) "صبر کن…" else "آزادسازی رم", enabled = !busy) {
+                GlassButton(if (busy) tr(fa, "صبر کن…", "Wait…") else tr(fa, "آزادسازی رم", "Free up RAM"), enabled = !busy) {
                     scope.launch {
                         busy = true
                         val before = Booster.mem(ctx).avail
@@ -288,37 +436,125 @@ fun BoostTab(mem: app.par.engine.Mem, onChanged: () -> Unit) {
                         val freed = (Booster.mem(ctx).avail - before).coerceAtLeast(0L)
                         busy = false
                         onChanged()
-                        Toast.makeText(ctx, "${n.fa()} برنامه بسته شد • ${fmtBytes(freed)} آزاد شد", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            ctx,
+                            num(fa, n) + tr(fa, " برنامه بسته شد • ", " apps closed • ") + fmtBytes(freed, fa) + tr(fa, " آزاد شد", " freed"),
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                T("اندروید بعضی برنامه‌ها رو خودش دوباره باز می‌کنه، پس اثرش موقتیه.", 12.sp, FontWeight.Normal)
+                T(
+                    tr(fa, "اندروید بعضی برنامه‌ها رو خودش دوباره باز می‌کنه، پس اثرش موقتیه.",
+                        "Android restarts some apps by itself, so the effect is temporary."),
+                    12.sp, FontWeight.Normal
+                )
             }
         }
 
+        AutoModeCard(auto)
+
         GlassCard {
             Column {
-                T("ترفند: گوشی رو «تندتر حس» کن", 15.sp, FontWeight.SemiBold)
+                T(tr(fa, "باتری", "Battery"), 16.sp, FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
+                if (!access) {
+                    T(
+                        tr(fa, "برای دیدن برنامه‌های پرمصرف، «دسترسی به اطلاعات مصرف» رو روشن کن.",
+                            "Turn on Usage access to see which apps use the most."),
+                        14.sp, FontWeight.Normal
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlassButton(tr(fa, "روشن کردن دسترسی", "Grant access")) {
+                        ctx.openSafely(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    }
+                } else {
+                    val h = heavy
+                    if (h == null) {
+                        CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
+                    } else {
+                        T(tr(fa, "پرمصرف‌ترین‌ها توی ۲۴ ساعت گذشته", "Most used in the last 24 hours"), 14.sp)
+                        Spacer(Modifier.height(4.dp))
+                        if (h.isEmpty()) T(tr(fa, "چیزی پیدا نشد.", "Nothing found."), 14.sp, FontWeight.Normal)
+                        h.forEach { a ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { ctx.openApp(a.pkg) }
+                                    .padding(vertical = 9.dp, horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                T(a.label, 15.sp)
+                                T(num(fa, a.minutes) + tr(fa, " دقیقه", " min"), 14.sp, FontWeight.SemiBold)
+                            }
+                        }
+                        if (h.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            GlassButton(
+                                if (auto) tr(fa, "توقف خودکار پرمصرف‌ها", "Stop heavy apps automatically")
+                                else tr(fa, "اول حالت خودکار رو روشن کن", "Turn on automatic mode first"),
+                                enabled = !running
+                            ) {
+                                if (!Automator.start(stopJobs(h))) ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            T(
+                                tr(fa, "برنامه‌ی متوقف‌شده تا بازش نکنی نوتیف نمی‌ده (مثلاً پیام‌رسان‌ها).",
+                                    "A stopped app sends no notifications until you open it (e.g. messengers)."),
+                                12.sp, FontWeight.Normal
+                            )
+                        }
+                        if (idle.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            T(tr(fa, "چند روزه بازشون نکردی", "Not opened for a while"), 14.sp)
+                            Spacer(Modifier.height(4.dp))
+                            idle.forEach { a ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { ctx.openApp(a.pkg) }
+                                        .padding(vertical = 9.dp, horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    T(a.label, 15.sp)
+                                    T(num(fa, a.daysIdle) + tr(fa, " روز", " days"), 14.sp, FontWeight.SemiBold)
+                                }
+                            }
+                            T(
+                                tr(fa, "روی هر کدوم بزنی صفحه‌ی حذفش باز می‌شه.", "Tap one to open its page and uninstall it."),
+                                12.sp, FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 T(
-                    "توی گزینه‌های توسعه‌دهنده، سه تا «Animation scale» رو روی ۰٫۵× بذار. انیمیشن‌ها نصف زمان می‌گیرن و گوشی فرز‌تر می‌شه. (اگه گزینه‌های توسعه‌دهنده رو نداری، ۷ بار روی «شماره‌ی ساخت» توی «درباره‌ی گوشی» بزن.)",
-                    14.sp, FontWeight.Normal
+                    tr(fa, "اندروید آمار دقیق باتری هر برنامه رو به برنامه‌های عادی نمی‌ده؛ اینجا «مدت استفاده» ملاکه.",
+                        "Android doesn't give apps exact per-app battery numbers, so screen time is used instead."),
+                    12.sp, FontWeight.Normal
                 )
-                Spacer(Modifier.height(10.dp))
-                GlassButton("باز کردن تنظیمات") {
-                    ctx.openSafely(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                Spacer(Modifier.height(8.dp))
+                GlassButton(tr(fa, "مصرف باتری (اندروید)", "Battery usage (Android)")) {
+                    ctx.openSafely(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
                 }
             }
         }
 
         GlassCard {
             Column {
-                T("برنامه‌های سنگین", 15.sp, FontWeight.SemiBold)
+                T(tr(fa, "ترفند: گوشی رو «تندتر حس» کن", "Tip: make it feel faster"), 15.sp, FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
-                T("برنامه‌هایی که کمتر استفاده می‌کنی ولی باتری و رم می‌خورن رو توی صفحه‌ی باتری ببین و حذف یا محدودشون کن.", 14.sp, FontWeight.Normal)
+                T(
+                    tr(fa,
+                        "توی گزینه‌های توسعه‌دهنده، سه تا «Animation scale» رو روی ۰٫۵× بذار. (اگه گزینه‌های توسعه‌دهنده رو نداری، ۷ بار روی «Build number» توی «About phone» بزن.)",
+                        "In Developer options set the three \"Animation scale\" values to 0.5×. (No Developer options? Tap \"Build number\" in About phone 7 times.)"),
+                    14.sp, FontWeight.Normal
+                )
                 Spacer(Modifier.height(10.dp))
-                GlassButton("مصرف باتری") {
-                    ctx.openSafely(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+                GlassButton(tr(fa, "باز کردن تنظیمات", "Open settings")) {
+                    ctx.openSafely(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
                 }
             }
         }
@@ -330,12 +566,33 @@ fun BoostTab(mem: app.par.engine.Mem, onChanged: () -> Unit) {
 @Composable
 fun NetTab() {
     val ctx = LocalContext.current
+    val fa = LocalFa.current
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var speed by remember { mutableDoubleStateOf(0.0) }
     var ping by remember { mutableIntStateOf(-2) } // -2 هنوز نسنجیده، -1 ناموفق
     var failed by remember { mutableStateOf(false) }
+    var canWrite by remember { mutableStateOf(Dns.canWrite(ctx)) }
+    var dnsMode by remember { mutableStateOf(if (canWrite) Dns.mode(ctx) else null) }
+    var dnsHost by remember { mutableStateOf(if (canWrite) Dns.host(ctx) else null) }
     val frac by animateFloatAsState((speed / 100.0).coerceIn(0.0, 1.0).toFloat(), tween(400), label = "gauge")
+
+    OnResume {
+        canWrite = Dns.canWrite(ctx)
+        dnsMode = if (canWrite) Dns.mode(ctx) else null
+        dnsHost = if (canWrite) Dns.host(ctx) else null
+    }
+
+    fun applyDns(host: String?) {
+        val ok = if (host == null) Dns.automatic(ctx) else Dns.use(ctx, host)
+        dnsMode = Dns.mode(ctx)
+        dnsHost = Dns.host(ctx)
+        Toast.makeText(
+            ctx,
+            if (ok) tr(fa, "DNS عوض شد ✓", "DNS changed ✓") else tr(fa, "اجازه نبود", "Permission missing"),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         GlassCard {
@@ -344,30 +601,28 @@ fun NetTab() {
                     Canvas(Modifier.size(190.dp)) {
                         val stroke = 14.dp.toPx()
                         val inset = stroke / 2
-                        val s = Size(size.width - stroke, size.height - stroke)
-                        drawArc(Color.White.copy(alpha = 0.2f), 135f, 270f, false, Offset(inset, inset), s, style = Stroke(stroke, cap = StrokeCap.Round))
-                        drawArc(Color(0xFFFFB800), 135f, 270f * frac, false, Offset(inset, inset), s, style = Stroke(stroke, cap = StrokeCap.Round))
+                        val sz = Size(size.width - stroke, size.height - stroke)
+                        drawArc(Color.White.copy(alpha = 0.2f), 135f, 270f, false, Offset(inset, inset), sz, style = Stroke(stroke, cap = StrokeCap.Round))
+                        drawArc(Color(0xFFFFB800), 135f, 270f * frac, false, Offset(inset, inset), sz, style = Stroke(stroke, cap = StrokeCap.Round))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        T(
-                            if (speed > 0) String.format(java.util.Locale.US, "%.1f", speed).fa() else "—",
-                            44.sp, FontWeight.Light
-                        )
-                        T("مگابیت بر ثانیه", 13.sp)
+                        T(if (speed > 0) num(fa, speed, 1) else "—", 44.sp, FontWeight.Light)
+                        T(tr(fa, "مگابیت بر ثانیه", "Mbps"), 13.sp)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DarkPill(
-                        when {
-                            ping >= 0 -> "پینگ ${ping.fa()} میلی‌ثانیه"
-                            ping == -1 -> "پینگ: ناموفق"
-                            else -> "پینگ: —"
-                        }
-                    )
-                }
+                DarkPill(
+                    when {
+                        ping >= 0 -> tr(fa, "پینگ ", "Ping ") + num(fa, ping) + tr(fa, " میلی‌ثانیه", " ms")
+                        ping == -1 -> tr(fa, "پینگ: ناموفق", "Ping: failed")
+                        else -> tr(fa, "پینگ: —", "Ping: —")
+                    }
+                )
                 Spacer(Modifier.height(12.dp))
-                GlassButton(if (running) "در حال تست…" else "شروع تست", enabled = !running) {
+                GlassButton(
+                    if (running) tr(fa, "در حال تست…", "Testing…") else tr(fa, "شروع تست", "Start test"),
+                    enabled = !running
+                ) {
                     scope.launch {
                         running = true; failed = false; speed = 0.0; ping = -2
                         ping = NetTest.ping()
@@ -378,23 +633,64 @@ fun NetTab() {
                 }
                 if (failed) {
                     Spacer(Modifier.height(8.dp))
-                    T("تست انجام نشد. اتصال اینترنتت رو چک کن.", 13.sp, FontWeight.Normal)
+                    T(tr(fa, "تست انجام نشد. اتصال اینترنتت رو چک کن.", "Test failed. Check your connection."), 13.sp, FontWeight.Normal)
                 }
             }
         }
 
         GlassCard {
             Column {
-                T("DNS سریع‌تر", 15.sp, FontWeight.SemiBold)
+                T(tr(fa, "DNS سریع‌تر", "Faster DNS"), 16.sp, FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 T(
-                    "هیچ برنامه‌ای واقعاً سرعت دانلود اینترنت رو بیشتر نمی‌کنه (اون دست اپراتوره). ولی DNS بهتر باعث می‌شه سایت‌ها و برنامه‌ها زودتر باز شن. با دکمه‌ی زیر آدرس کپی می‌شه؛ توی تنظیمات «DNS خصوصی» رو پیدا کن، «نام میزبان ارائه‌دهنده» رو انتخاب کن و بچسبون.",
+                    tr(fa, "هیچ برنامه‌ای سرعت دانلود رو واقعاً بیشتر نمی‌کنه (اون دست اپراتوره)، ولی DNS بهتر باعث می‌شه سایت‌ها و برنامه‌ها زودتر باز شن.",
+                        "No app can truly raise download speed (that's up to your carrier), but a better DNS makes sites and apps start faster."),
                     14.sp, FontWeight.Normal
                 )
                 Spacer(Modifier.height(10.dp))
-                DnsRow("Cloudflare", "one.one.one.one")
-                Spacer(Modifier.height(8.dp))
-                DnsRow("Google", "dns.google")
+                if (canWrite) {
+                    val now = when (dnsMode) {
+                        "hostname" -> dnsHost ?: "?"
+                        "opportunistic" -> tr(fa, "خودکار", "Automatic")
+                        "off" -> tr(fa, "خاموش", "Off")
+                        else -> "—"
+                    }
+                    DarkPill(tr(fa, "الان: ", "Now: ") + now)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassButton("Cloudflare", accent = Mint) { applyDns(Dns.CLOUDFLARE) }
+                        GlassButton("Google", accent = Mint) { applyDns(Dns.GOOGLE) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    GlassButton(tr(fa, "برگردون به حالت عادی", "Back to default")) { applyDns(null) }
+                } else {
+                    T(
+                        tr(fa,
+                            "اندروید فقط با یک دستور (یک بار) اجازه‌ی عوض کردن DNS رو به برنامه می‌ده. این دستور رو از یه کامپیوتر (با USB debugging روشن) بزن، بعد برگرد اینجا:",
+                            "Android only lets an app change DNS after a one-time command. Run this from a computer (USB debugging on), then come back:"),
+                        13.sp, FontWeight.Normal
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val cmd = Dns.adbCommand(ctx)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.28f))
+                            .padding(12.dp)
+                    ) { T(cmd, 12.sp, FontWeight.Normal) }
+                    Spacer(Modifier.height(8.dp))
+                    GlassButton(tr(fa, "کپی دستور", "Copy command")) {
+                        ctx.copy(cmd)
+                        Toast.makeText(ctx, tr(fa, "کپی شد", "Copied"), Toast.LENGTH_SHORT).show()
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    T(tr(fa, "یا دستی:", "Or by hand:"), 13.sp, FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    DnsRow("Cloudflare", Dns.CLOUDFLARE)
+                    Spacer(Modifier.height(8.dp))
+                    DnsRow("Google", Dns.GOOGLE)
+                }
             }
         }
     }
@@ -403,6 +699,7 @@ fun NetTab() {
 @Composable
 private fun DnsRow(name: String, host: String) {
     val ctx = LocalContext.current
+    val fa = LocalFa.current
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -412,10 +709,9 @@ private fun DnsRow(name: String, host: String) {
             T(name, 15.sp, FontWeight.SemiBold)
             T(host, 12.sp, FontWeight.Normal)
         }
-        GlassButton("کپی و باز کردن") {
-            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("dns", host))
-            Toast.makeText(ctx, "کپی شد: $host", Toast.LENGTH_SHORT).show()
+        GlassButton(tr(fa, "کپی و باز کردن", "Copy & open")) {
+            ctx.copy(host)
+            Toast.makeText(ctx, tr(fa, "کپی شد: ", "Copied: ") + host, Toast.LENGTH_SHORT).show()
             ctx.openSafely(Intent(Settings.ACTION_WIRELESS_SETTINGS))
         }
     }

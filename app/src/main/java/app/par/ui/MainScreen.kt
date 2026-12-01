@@ -1,5 +1,6 @@
 package app.par.ui
 
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
@@ -40,19 +41,30 @@ import app.par.engine.Booster
 
 @Composable
 fun ParApp() {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("par", Context.MODE_PRIVATE) }
     var night by rememberSaveable { mutableStateOf(false) }
+    var fa by rememberSaveable { mutableStateOf(prefs.getBoolean("fa", true)) }
     val nightP by animateFloatAsState(if (night) 1f else 0f, tween(900), label = "night")
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(
+        LocalFa provides fa,
+        LocalLayoutDirection provides (if (fa) LayoutDirection.Rtl else LayoutDirection.Ltr)
+    ) {
         Box(Modifier.fillMaxSize()) {
             ParBackground(nightP)
-            MainContent(night = night, onNight = { night = it })
+            MainContent(
+                night = night,
+                onNight = { night = it },
+                fa = fa,
+                onLang = { fa = it; prefs.edit().putBoolean("fa", it).apply() }
+            )
         }
     }
 }
 
 @Composable
-private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit) {
+private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean, onLang: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var mem by remember { mutableStateOf(Booster.mem(ctx)) }
@@ -77,11 +89,11 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
-                T("سلام 👋", 22.sp, FontWeight.Bold)
-                T("بیا گوشی‌ت رو سبک کنیم", 14.sp)
+            T(tr(fa, "سلام 👋", "Hello 👋"), 24.sp, FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LangSwitch(fa, onLang)
+                GlassSwitch(checked = night, onChange = onNight)
             }
-            GlassSwitch(checked = night, onChange = onNight)
         }
 
         Spacer(Modifier.height(18.dp))
@@ -95,19 +107,22 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        T("سلامت گوشی", 15.sp)
+                        T(tr(fa, "سلامت گوشی", "Phone health"), 15.sp)
                         Row(verticalAlignment = Alignment.Bottom) {
-                            T(score.fa(), 84.sp, FontWeight.Light)
-                            T("٪", 26.sp, FontWeight.Light, modifier = Modifier.padding(bottom = 16.dp, start = 4.dp))
+                            T(num(fa, score), 84.sp, FontWeight.Light)
+                            T(if (fa) "٪" else "%", 26.sp, FontWeight.Light, modifier = Modifier.padding(bottom = 16.dp, start = 4.dp))
                         }
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DarkPill("رم آزاد ${(mem.freeRatio * 100).toInt().fa()}٪")
-                        DarkPill("حافظه آزاد ${fmtBytes(storage.avail)}")
+                        DarkPill(tr(fa, "رم آزاد ", "Free RAM ") + pct(fa, (mem.freeRatio * 100).toInt()))
+                        DarkPill(tr(fa, "حافظه آزاد ", "Free storage ") + fmtBytes(storage.avail, fa))
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                TabPills(listOf("خانه", "پاک‌سازی", "سرعت", "اینترنت"), tab, { tab = it })
+                TabPills(
+                    if (fa) listOf("خانه", "پاک‌سازی", "سرعت", "اینترنت") else listOf("Home", "Clean", "Speed", "Internet"),
+                    tab, { tab = it }
+                )
             }
         }
 

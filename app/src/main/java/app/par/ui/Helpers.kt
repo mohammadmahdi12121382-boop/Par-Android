@@ -1,15 +1,15 @@
 package app.par.ui
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -19,6 +19,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.Locale
+
+// ───────────── زبان ─────────────
+
+/** true = فارسی ، false = انگلیسی */
+val LocalFa = compositionLocalOf { true }
+
+fun tr(fa: Boolean, f: String, e: String): String = if (fa) f else e
+
+@Composable
+fun s(f: String, e: String): String = tr(LocalFa.current, f, e)
 
 /** اعداد انگلیسی → فارسی */
 fun String.fa(): String = map {
@@ -31,12 +41,26 @@ fun String.fa(): String = map {
 
 fun Int.fa(): String = toString().fa()
 
-fun fmtBytes(b: Long): String {
-    val mb = b / 1048576.0
-    val s = if (mb >= 1024) String.format(Locale.US, "%.1f گیگابایت", mb / 1024)
-    else String.format(Locale.US, "%.0f مگابایت", mb)
-    return s.fa()
+/** عدد با رقم‌های درست زبان */
+fun num(fa: Boolean, v: Int): String = if (fa) v.fa() else v.toString()
+
+fun num(fa: Boolean, v: Double, digits: Int = 1): String {
+    val t = String.format(Locale.US, "%.${digits}f", v)
+    return if (fa) t.fa() else t
 }
+
+fun pct(fa: Boolean, v: Int): String = if (fa) "٪${v.fa()}" else "$v%"
+
+fun fmtBytes(b: Long, fa: Boolean): String {
+    val mb = b / 1048576.0
+    return if (mb >= 1024) {
+        num(fa, mb / 1024, 1) + tr(fa, " گیگابایت", " GB")
+    } else {
+        num(fa, mb, 0) + tr(fa, " مگابایت", " MB")
+    }
+}
+
+// ───────────── متن و کمک‌ها ─────────────
 
 /** متن سفید با سایه‌ی ملایم تا روی هر پس‌زمینه‌ای خونده بشه */
 @Composable

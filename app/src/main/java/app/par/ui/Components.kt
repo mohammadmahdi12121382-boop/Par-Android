@@ -118,6 +118,7 @@ fun GlassButton(
 
 @Composable
 fun GlassSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val fa = LocalFa.current
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val t by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 170f), label = "t")
@@ -142,10 +143,10 @@ fun GlassSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifie
         ) {
             // برچسب‌ها
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).graphicsLayer { alpha = 1f - t }) {
-                T("روز", 15.sp, FontWeight.SemiBold)
+                T(if (fa) "روز" else "Day", 15.sp, FontWeight.SemiBold)
             }
             Box(Modifier.align(Alignment.CenterStart).padding(start = 14.dp).graphicsLayer { alpha = t }) {
-                T("شب", 15.sp, FontWeight.SemiBold)
+                T(if (fa) "شب" else "Night", 15.sp, FontWeight.SemiBold)
             }
             // حباب شیشه‌ای
             Box(
@@ -258,13 +259,48 @@ fun OptimizeOrb(state: OrbState, progress: Float, onClick: () -> Unit) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 when (state) {
                     OrbState.Idle -> {
-                        T("شروع", 28.sp, FontWeight.Bold)
-                        T("بهینه‌سازی", 14.sp)
+                        T(s("شروع", "Start"), 28.sp, FontWeight.Bold)
+                        T(s("بهینه‌سازی", "Optimize"), 14.sp)
                     }
-                    OrbState.Running -> T("٪${(prog * 100).toInt().fa()}", 30.sp, FontWeight.Bold)
+                    OrbState.Running -> T(pct(LocalFa.current, (prog * 100).toInt()), 30.sp, FontWeight.Bold)
                     OrbState.Done -> {
                         T("✓", 44.sp, FontWeight.Bold)
-                        T("تموم شد", 14.sp)
+                        T(s("تموم شد", "Done"), 14.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ───────────── سوییچ زبان (فا | EN) ─────────────
+
+@Composable
+fun LangSwitch(fa: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val t by animateFloatAsState(if (fa) 0f else 1f, spring(dampingRatio = 0.62f, stiffness = 320f), label = "lang")
+    val w = 40.dp
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(
+            modifier
+                .width(w * 2 + 6.dp)
+                .height(36.dp)
+                .glass(CircleShape)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!fa) }
+        ) {
+            Box(
+                Modifier
+                    .offset(x = 3.dp + w * t, y = 3.dp)
+                    .width(w)
+                    .height(30.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+            Row(Modifier.matchParentSize()) {
+                listOf("فا", "EN").forEachIndexed { i, l ->
+                    val sel = (i == 0) == fa
+                    val c by animateColorAsState(if (sel) Color(0xFF1E4D2B) else Color.White, tween(250), label = "lc")
+                    Box(Modifier.width(w + 3.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        T(l, 14.sp, FontWeight.Bold, color = c)
                     }
                 }
             }
