@@ -20,7 +20,8 @@ class ParAccessibilityService : AccessibilityService() {
     private var job: Automator.Job? = null
     private var step = 0
     private var ticks = 0
-    private var navTries = 0
+    private var shownStep = -1
+    private var overlay: AutoOverlay? = null
 
     override fun onServiceConnected() {
         Automator.service = this
@@ -29,6 +30,7 @@ class ParAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         Automator.service = null
         h.removeCallbacksAndMessages(null)
+        overlay?.hide(); overlay = null
         Automator.stop()
         return super.onUnbind(intent)
     }
@@ -38,12 +40,33 @@ class ParAccessibilityService : AccessibilityService() {
 
     fun begin() {
         h.removeCallbacksAndMessages(null)
+        val fa = getSharedPreferences("par", MODE_PRIVATE).getBoolean("fa", true)
+        overlay?.hide()
+        overlay = AutoOverlay(this, fa) { Automator.cancel() }.also { it.show() }
         nextJob()
+    }
+
+    private fun updateOverlay() {
+        val j = job ?: return
+        val fa = getSharedPreferences("par", MODE_PRIVATE).getBoolean("fa", true)
+        val icon = try {
+            packageManager.getApplicationIcon(j.pkg)
+        } catch (e: Exception) {
+            packageManager.getApplicationIcon(applicationInfo)
+        }
+        val what = when (j.kind) {
+            Automator.Kind.CLEAR_CACHE -> if (fa) "در حال پاک کردن کش…" else "Clearing cache…"
+            Automator.Kind.FORCE_STOP -> if (fa) "در حال متوقف کردن…" else "Stopping app…"
+        }
+        val stepFrac = when (step) { 0 -> 0.15f; 1 -> 0.6f; 9 -> 0.95f; else -> 0.1f }
+        val total = maxOf(1, Automator.total.value)
+        overlay?.update(icon, j.label, what, Automator.done.value, total, (Automator.done.value + stepFrac) / total)
     }
 
     fun cancelAll() {
         h.removeCallbacksAndMessages(null)
         job = null
+        overlay?.hide(); overlay = null
         repeat(3) { h.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 150L * it) }
         h.postDelayed({ bringAppToFront() }, 600)
     }
@@ -57,14 +80,14 @@ class ParAccessibilityService : AccessibilityService() {
         job = j
         step = 0
         ticks = 0
-        navTries = 0
+        shownStep = -1
         Automator.current.value = j.label
+        updateOverlay()
         try {
-            val intent = when (j.kind) {
-                Automator.Kind.SET_DNS -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
-                else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${j.pkg}"))
-            }
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${j.pkg}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         } catch (e: Exception) {
             jobFinished()
             return
@@ -90,11 +113,11 @@ class ParAccessibilityService : AccessibilityService() {
                         0 -> if (clickAny(root, FORCE_STOP)) { step = 1; ticks = 0 }
                         1 -> if (clickById(root, "android:id/button1") || clickAny(root, CONFIRM)) { step = 9 }
                     }
-                    Automator.Kind.SET_DNS -> dnsStep(root, j.pkg)
                 }
             }
 
-            val limit = if (j.kind == Automator.Kind.SET_DNS) 70 else 22
+            if (step != shownStep) { shownStep = step; updateOverlay() }
+            val limit = 22
             when {
                 step == 9 -> h.postDelayed({ jobFinished() }, 800)
                 ticks > limit -> jobFinished() // نشد؛ رد شو
@@ -103,66 +126,8 @@ class ParAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** DNS خصوصی: «Private DNS» رو پیدا می‌کنه، «hostname» رو انتخاب، آدرس رو می‌نویسه و ذخیره می‌کنه. */
-    private fun dnsStep(root: AccessibilityNodeInfo, host: String) {
-        when (step) {
-            0 -> {
-                if (!root.findAccessibilityNodeInfosByText("provider hostname").isNullOrEmpty()) {
-                    step = 1 // از قبل توی صفحه‌ی Private DNS هستیم
-                } else if (clickAny(root, DNS_PAGE)) {
-                    step = 1; ticks = 0
-                } else if (navTries < 4 && clickAny(root, DNS_NAV)) {
-                    navTries++
-                } else {
-                    scrollDown(root)
-                }
-            }
-            1 -> {
-                val label = if (host.isEmpty()) DNS_AUTO else DNS_HOSTNAME
-                if (clickAny(root, label)) {
-                    step = if (host.isEmpty()) 3 else 2
-                }
-            }
-            2 -> {
-                val edit = findByClass(root, "android.widget.EditText")
-                if (edit != null) {
-                    val args = Bundle().apply {
-                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, host)
-                    }
-                    if (edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) step = 3
-                }
-            }
-            3 -> {
-                if (clickAny(root, SAVE)) step = 9
-            }
-        }
-    }
-
-    private fun scrollDown(root: AccessibilityNodeInfo) {
-        val sc = findScrollable(root) ?: return
-        sc.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-    }
-
-    private fun findScrollable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (n.isScrollable) return n
-        for (i in 0 until n.childCount) {
-            val c = n.getChild(i) ?: continue
-            findScrollable(c)?.let { return it }
-        }
-        return null
-    }
-
-    private fun findByClass(n: AccessibilityNodeInfo, cls: String): AccessibilityNodeInfo? {
-        if (n.className?.toString() == cls) return n
-        for (i in 0 until n.childCount) {
-            val c = n.getChild(i) ?: continue
-            findByClass(c, cls)?.let { return it }
-        }
-        return null
-    }
-
     private fun jobFinished() {
-        val backs = if (job?.kind == Automator.Kind.SET_DNS) 4 else 2
+        val backs = 2
         repeat(backs) { h.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 250L * it) }
         Automator.done.value = Automator.done.value + 1
         h.postDelayed({ nextJob() }, 250L * backs + 500)
@@ -170,6 +135,7 @@ class ParAccessibilityService : AccessibilityService() {
 
     private fun finishAll() {
         job = null
+        overlay?.hide(); overlay = null
         Automator.stop()
         bringAppToFront()
     }
@@ -204,11 +170,5 @@ class ParAccessibilityService : AccessibilityService() {
         private val FORCE_STOP = listOf("Force stop", "Force Stop", "توقف اجباری", "اجبار به توقف", "توقف")
         private val CONFIRM = listOf("Force stop", "OK", "تأیید", "تایید", "باشه", "توقف")
 
-        private val DNS_PAGE = listOf("Private DNS", "DNS خصوصی", "DNS شخصی")
-        // قدم‌هایی که تا رسیدن به Private DNS لازمن (سامسونگ: Connections ← More connection settings)
-        private val DNS_NAV = listOf("More connection settings", "More connections settings", "More settings", "Advanced", "تنظیمات بیشتر اتصال", "تنظیمات بیشتر", "پیشرفته")
-        private val DNS_HOSTNAME = listOf("Private DNS provider hostname", "provider hostname", "hostname", "نام میزبان")
-        private val DNS_AUTO = listOf("Automatic", "خودکار")
-        private val SAVE = listOf("Save", "ذخیره", "OK", "تأیید", "تایید")
     }
 }

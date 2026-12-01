@@ -11,9 +11,8 @@ import java.util.LinkedList
  * کار واقعی رو ParAccessibilityService انجام می‌ده: صفحه‌ی تنظیمات رو باز می‌کنه و دکمه‌ها رو خودش لمس می‌کنه.
  */
 object Automator {
-    enum class Kind { CLEAR_CACHE, FORCE_STOP, SET_DNS }
+    enum class Kind { CLEAR_CACHE, FORCE_STOP }
 
-    /** برای SET_DNS: pkg = آدرس DNS (خالی = برگرد به حالت خودکار) */
     data class Job(val kind: Kind, val pkg: String, val label: String)
 
     val queue = LinkedList<Job>()
