@@ -12,13 +12,29 @@ android {
         applicationId = "app.par"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // شماره‌ی ساخت GitHub = نسخه؛ برای مقایسه‌ی آپدیت
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "1.$build"
+    }
+
+    // امضای ثابت: بدون اون، آپدیت روی نسخه‌ی قبلی نصب نمی‌شه
+    signingConfigs {
+        create("par") {
+            storeFile = file("par.keystore")
+            storePassword = "parpar123"
+            keyAlias = "par"
+            keyPassword = "parpar123"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("par")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("par")
         }
     }
     compileOptions {

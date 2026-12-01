@@ -228,6 +228,8 @@ fun HomeTab(onFinished: () -> Unit, onGo: (Int) -> Unit) {
             QuickCard("🧹", tr(fa, "کش برنامه‌های دیگه", "Other apps' cache"), Modifier.weight(1f)) { onGo(1) }
             QuickCard("🌐", tr(fa, "تست اینترنت", "Internet test"), Modifier.weight(1f)) { onGo(3) }
         }
+        Spacer(Modifier.height(20.dp))
+        VersionRow()
     }
 }
 

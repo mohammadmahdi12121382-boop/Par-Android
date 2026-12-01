@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.par.engine.Booster
+import app.par.engine.Updater
+import androidx.compose.runtime.LaunchedEffect
 
 @Composable
 fun ParApp() {
@@ -74,6 +76,7 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
         storage = Booster.storage()
     }
     OnResume { refresh() }
+    LaunchedEffect(Unit) { Updater.check(ctx) }
 
     val score by animateIntAsState(Booster.score(mem, storage), tween(900), label = "score")
 
@@ -87,9 +90,8 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.End
         ) {
-            T(tr(fa, "سلام 👋", "Hello 👋"), 24.sp, FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LangSwitch(fa, onLang)
                 GlassSwitch(checked = night, onChange = onNight)
@@ -127,6 +129,8 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
         }
 
         Spacer(Modifier.height(18.dp))
+
+        UpdateBanner()
 
         AnimatedContent(
             targetState = tab,
