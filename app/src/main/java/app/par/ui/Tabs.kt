@@ -105,15 +105,25 @@ private fun AutoModeCard(enabled: Boolean) {
             } else {
                 T(
                     tr(fa,
-                        "برای اینکه پَر خودش کش برنامه‌ها رو پاک کنه، باید «پَر» رو توی تنظیمات دسترسی‌پذیری روشن کنی. فقط وقتی دکمه رو می‌زنی کار می‌کنه.\n" +
-                            "اگه اندروید گفت «Restricted setting»: تنظیمات ← برنامه‌ها ← پَر ← ⋮ بالا ← «Allow restricted settings» و دوباره امتحان کن.",
-                        "Turn Par on in Accessibility settings so it can clear caches for you. It only acts when you tap a button.\n" +
-                            "If Android says \"Restricted setting\": Settings → Apps → Par → ⋮ → \"Allow restricted settings\", then try again."
+                        "اگه اندروید گفت «App was denied access / Restricted setting»، این ۴ قدم رو برو:\n" +
+                            "۱) دکمه‌ی پایین رو بزن تا «اطلاعات پَر» باز شه\n" +
+                            "۲) بالا سمت راست روی ⋮ (سه نقطه) بزن\n" +
+                            "۳) «Allow restricted settings» رو بزن و تأیید کن\n" +
+                            "۴) برگرد و «روشن کردن» رو بزن، بعد «پَر» رو توی لیست روشن کن",
+                        "If Android says \"App was denied access / Restricted setting\", follow these 4 steps:\n" +
+                            "1) Tap the first button to open Par's App info\n" +
+                            "2) Tap ⋮ (three dots) at the top right\n" +
+                            "3) Tap \"Allow restricted settings\" and confirm\n" +
+                            "4) Come back, tap \"Turn on\", then switch Par on in the list"
                     ),
                     14.sp, FontWeight.Normal
                 )
                 Spacer(Modifier.height(10.dp))
-                GlassButton(tr(fa, "روشن کردن", "Turn on")) {
+                GlassButton(tr(fa, "۱) باز کردن اطلاعات پَر", "1) Open Par's App info")) {
+                    ctx.openApp(ctx.packageName)
+                }
+                Spacer(Modifier.height(8.dp))
+                GlassButton(tr(fa, "۴) روشن کردن", "4) Turn on"), accent = Mint) {
                     ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
             }
