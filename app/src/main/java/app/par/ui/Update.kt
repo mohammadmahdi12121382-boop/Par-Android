@@ -38,7 +38,8 @@ fun UpdateBanner() {
                 Spacer(Modifier.height(10.dp))
                 GlassButton(
                     when {
-                        p in 0f..0.999f -> tr(fa, "در حال دانلود ", "Downloading ") + pct(fa, (p * 100).toInt())
+                        p in 0f..0.999f -> tr(fa, "در حال دانلود ", "Downloading ") + pct(fa, (p * 100).toInt()) +
+                            (if (i.size > 0) " (" + fmtBytes((p * i.size).toLong(), fa) + ")" else "")
                         else -> tr(fa, "آپدیت و نصب", "Update & install")
                     },
                     accent = androidx.compose.ui.graphics.Color(0xFF3DDC84),
@@ -57,6 +58,23 @@ fun UpdateBanner() {
                             Updater.install(ctx, f)
                             Updater.progress.value = -1f
                         }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                T(
+                    tr(fa, "اگه دانلود گیر کرد، با مرورگر دانلود کن و فایل رو باز کن.",
+                        "If the download stalls, download it with your browser and open the file."),
+                    12.sp, FontWeight.Normal
+                )
+                Spacer(Modifier.height(6.dp))
+                GlassButton(tr(fa, "دانلود با مرورگر", "Download with browser")) {
+                    try {
+                        ctx.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(i.url))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (e: Exception) {
+                        Toast.makeText(ctx, "No browser", Toast.LENGTH_SHORT).show()
                     }
                 }
             }

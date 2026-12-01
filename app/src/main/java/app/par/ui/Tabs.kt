@@ -55,6 +55,8 @@ import app.par.engine.Cleaner
 import app.par.engine.Dns
 import app.par.engine.Mem
 import app.par.engine.NetTest
+import app.par.engine.Protect
+import androidx.compose.foundation.shape.CircleShape
 import app.par.engine.Usage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -395,6 +397,7 @@ fun BoostTab(mem: Mem, onChanged: () -> Unit) {
     var auto by remember { mutableStateOf(Automator.isEnabled(ctx)) }
     var heavy by remember { mutableStateOf<List<AppUse>?>(null) }
     var idle by remember { mutableStateOf<List<AppUse>>(emptyList()) }
+    var prot by remember { mutableStateOf(Protect.all(ctx)) }
     val used by animateFloatAsState(1f - mem.freeRatio, tween(700), label = "ram")
 
     fun load() {
@@ -489,33 +492,63 @@ fun BoostTab(mem: Mem, onChanged: () -> Unit) {
                         Spacer(Modifier.height(4.dp))
                         if (h.isEmpty()) T(tr(fa, "چیزی پیدا نشد.", "Nothing found."), 14.sp, FontWeight.Normal)
                         h.forEach { a ->
+                            val locked = a.pkg in prot
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { ctx.openApp(a.pkg) }
-                                    .padding(vertical = 9.dp, horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                T(a.label, 15.sp)
+                                Box(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            Protect.set(ctx, a.pkg, !locked)
+                                            prot = Protect.all(ctx)
+                                        }
+                                        .padding(6.dp)
+                                ) { T(if (locked) "🔒" else "🔓", 18.sp) }
+                                T(a.label, 15.sp, modifier = Modifier.weight(1f).clickable { ctx.openApp(a.pkg) })
                                 T(num(fa, a.minutes) + tr(fa, " دقیقه", " min"), 14.sp, FontWeight.SemiBold)
                             }
                         }
                         if (h.isNotEmpty()) {
+                            val targets = h.filter { it.pkg !in prot }
                             Spacer(Modifier.height(8.dp))
                             GlassButton(
-                                if (auto) tr(fa, "توقف خودکار پرمصرف‌ها", "Stop heavy apps automatically")
+                                if (auto) tr(fa, "توقف خودکار (", "Stop automatically (") + num(fa, targets.size) + tr(fa, " برنامه)", " apps)")
                                 else tr(fa, "اول حالت خودکار رو روشن کن", "Turn on automatic mode first"),
-                                enabled = !running
+                                enabled = !running && (targets.isNotEmpty() || !auto)
                             ) {
-                                if (!Automator.start(stopJobs(h))) ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                if (!Automator.start(stopJobs(targets))) ctx.openSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                             }
                             Spacer(Modifier.height(4.dp))
                             T(
-                                tr(fa, "برنامه‌ی متوقف‌شده تا بازش نکنی نوتیف نمی‌ده (مثلاً پیام‌رسان‌ها).",
-                                    "A stopped app sends no notifications until you open it (e.g. messengers)."),
+                                tr(fa, "🔒 یعنی محافظت‌شده: هیچ‌وقت بسته نمی‌شه، پس نوتیفش قطع نمی‌شه (مثلاً تلگرام). برنامه‌ی متوقف‌شده تا بازش نکنی نوتیف نمی‌ده.",
+                                    "🔒 means protected: never stopped, so its notifications keep coming (e.g. Telegram). A stopped app sends no notifications until you open it."),
                                 12.sp, FontWeight.Normal
                             )
+                        }
+                        val locks = remember(prot) { Protect.installedLabels(ctx) }
+                        if (locks.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            T(tr(fa, "🔒 محافظت‌شده‌ها (هیچ‌وقت بسته نمی‌شن)", "🔒 Protected (never closed)"), 14.sp)
+                            Spacer(Modifier.height(4.dp))
+                            locks.forEach { (pkg, name) ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                Protect.set(ctx, pkg, false)
+                                                prot = Protect.all(ctx)
+                                            }
+                                            .padding(6.dp)
+                                    ) { T("🔓", 18.sp) }
+                                    T(name, 15.sp, modifier = Modifier.weight(1f))
+                                }
+                            }
+                            T(tr(fa, "برای برداشتن محافظت روی 🔓 بزن.", "Tap 🔓 to remove protection."), 12.sp, FontWeight.Normal)
                         }
                         if (idle.isNotEmpty()) {
                             Spacer(Modifier.height(14.dp))

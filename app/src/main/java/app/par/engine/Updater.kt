@@ -75,31 +75,57 @@ object Updater {
         }
     }
 
-    /** فایل رو دانلود و سالم بودنش رو چک می‌کنه. null = دانلود خراب/ناقص. */
+    /**
+     * دانلود با قابلیت ادامه: اگه اینترنت قطع شد، از همون بایت ادامه می‌ده (تا ۴۰ بار تلاش).
+     * فایل ناقص بین تلاش‌ها نگه داشته می‌شه. null = نشد.
+     */
     suspend fun download(ctx: Context, info: Info): File? = withContext(Dispatchers.IO) {
         try {
             progress.value = 0f
-            val dir = File(ctx.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
-            val f = File(dir, "Par.apk")
-            val c = URL(info.url).openConnection() as HttpURLConnection
-            c.connectTimeout = 10000
-            c.readTimeout = 15000
-            val total = if (c.contentLengthLong > 0) c.contentLengthLong else info.size
-            var got = 0L
-            c.inputStream.use { input ->
-                f.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val r = input.read(buf)
-                        if (r < 0) break
-                        out.write(buf, 0, r)
-                        got += r
-                        if (total > 0) progress.value = (got.toFloat() / total).coerceAtMost(0.99f)
+            val dir = File(ctx.cacheDir, "update").apply { mkdirs() }
+            dir.listFiles()?.forEach { if (!it.name.contains("-${info.build}.")) it.delete() }
+            val part = File(dir, "Par-${info.build}.part")
+            val total = info.size
+            var failures = 0
+            while (failures < 40) {
+                val have = part.length()
+                if (total > 0 && have == total) break
+                try {
+                    val c = URL(info.url).openConnection() as HttpURLConnection
+                    c.connectTimeout = 10000
+                    c.readTimeout = 12000
+                    if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
+                    val code = c.responseCode
+                    if (code == 416) break // قبلاً کامل شده
+                    val append = code == 206
+                    if (!append && have > 0) part.delete()
+                    var got = if (append) have else 0L
+                    var progressed = false
+                    c.inputStream.use { input ->
+                        java.io.FileOutputStream(part, append).use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val r = input.read(buf)
+                                if (r < 0) break
+                                out.write(buf, 0, r)
+                                got += r
+                                progressed = true
+                                if (total > 0) progress.value = (got.toFloat() / total).coerceAtMost(0.99f)
+                            }
+                        }
                     }
+                    if (total <= 0) break // اندازه‌ی مرجع نداریم؛ جریان تموم شد
+                    if (progressed) failures = 0
+                } catch (e: Exception) {
+                    failures++
+                    kotlinx.coroutines.delay(1200)
                 }
             }
-            if ((total > 0 && got != total) || ctx.packageManager.getPackageArchiveInfo(f.path, 0) == null) {
-                f.delete()
+            val f = File(dir, "Par-${info.build}.apk")
+            if (total > 0 && part.length() != total) return@withContext null
+            f.delete()
+            if (!part.renameTo(f) || ctx.packageManager.getPackageArchiveInfo(f.path, 0) == null) {
+                f.delete(); part.delete()
                 return@withContext null
             }
             progress.value = 1f

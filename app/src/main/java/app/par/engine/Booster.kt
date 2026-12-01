@@ -40,9 +40,10 @@ object Booster {
     fun boost(ctx: Context): Int {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         var n = 0
+        val safe = Protect.all(ctx)
         ctx.packageManager.getInstalledApplications(0).forEach { info ->
             val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            if (!isSystem && info.packageName != ctx.packageName) {
+            if (!isSystem && info.packageName != ctx.packageName && info.packageName !in safe) {
                 am.killBackgroundProcesses(info.packageName)
                 n++
             }
