@@ -207,7 +207,9 @@ fun HomeTab(mem: Mem, storage: Storage, score: Int, onFinished: () -> Unit) {
             }
         }
 
-        Pop(2) { VersionRow() }
+        Pop(2) { TrashFeedback() }
+
+        Pop(3) { VersionRow() }
     }
 }
 
