@@ -81,12 +81,13 @@ class ParProxyService : VpnService() {
 
             val yml = File(filesDir, "tproxy.yml")
             yml.writeText(
-                "tunnel:\n  mtu: 1500\n" +
+                "tunnel:\n  mtu: 1500\n  ipv4: 198.18.0.1\n" +
                 "socks5:\n  port: $PORT\n  address: 127.0.0.1\n  udp: 'udp'\n" +
                 "misc:\n  log-level: warn\n"
             )
             CrashLog.mark(this, "tunnel start")
-            TProxyService.TProxyStartService(yml.absolutePath, fd.fd)
+            if (!TProxyService.loaded) throw IllegalStateException("tunnel library failed to load")
+            if (!TProxyService.TProxyStartService(yml.absolutePath, fd.fd)) throw IllegalStateException("tunnel start returned false")
             _active.value = name
             Thread { try { Thread.sleep(4000) } catch (e: Exception) { }; CrashLog.clearMark(this) }.start()
         } catch (e: Throwable) {
