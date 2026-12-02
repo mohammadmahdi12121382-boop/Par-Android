@@ -91,7 +91,11 @@ fun CleanTab(onChanged: () -> Unit) {
             Tile(Modifier.fillMaxWidth(), RoundedCornerShape(36.dp), brush = OrangeBrush, pad = 22) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.CleaningServices, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.CleaningServices, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.width(8.dp))
+                            T(tr(fa, "فایل‌های اضافه (کش)", "Junk files (cache)"), 15.sp, FontWeight.Bold, Color.White)
+                        }
                         Spacer(Modifier.height(8.dp))
                         if (scanning) T("…", 44.sp, FontWeight.Light, Color.White)
                         else T(fmtBytes(total, fa), 44.sp, FontWeight.Light, Color.White)

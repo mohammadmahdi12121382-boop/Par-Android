@@ -229,7 +229,8 @@ fun BypassTab() {
                     active != null && ytMs == -1 -> "YouTube ✕"
                     active != null -> "…"
                     failed -> "✕"
-                    else -> ""
+                    best != null -> tr(fa, "برای وصل شدن لمس کن", "Tap to connect")
+                    else -> tr(fa, "برای پیدا کردن کانفیگ لمس کن", "Tap to find a config")
                 },
                 14.sp, FontWeight.SemiBold, if (active != null && ytMs >= 0) Good else pal.sub, align = TextAlign.Center
             )

@@ -106,7 +106,11 @@ private fun SpeedCard() {
         Column {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.Speed, null, tint = Orange, modifier = Modifier.size(24.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Speed, null, tint = Orange, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(8.dp))
+                        T(tr(fa, "سرعت اینترنت", "Internet speed"), 15.sp, FontWeight.SemiBold, Color.White)
+                    }
                     Spacer(Modifier.height(6.dp))
                     T(
                         when {
@@ -274,7 +278,10 @@ private fun DnsCard() {
                     }
                     Spacer(Modifier.width(8.dp))
                 } else {
-                    Spacer(Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        T(tr(fa, "DNS هوشمند", "Smart DNS"), 16.sp, FontWeight.Bold)
+                        T(tr(fa, "سریع‌ترین DNS رو پیدا می‌کنم و وصل می‌شم", "I find the fastest DNS and connect"), 12.sp, FontWeight.Normal, pal.sub)
+                    }
                 }
                 RoundBtn(Icons.Rounded.PlayArrow, size = 52, enabled = !busy) { run() }
             }

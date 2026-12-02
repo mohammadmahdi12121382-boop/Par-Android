@@ -149,6 +149,7 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
         Spacer(Modifier.height(8.dp))
         BottomNav(
             listOf(Icons.Rounded.Home, Icons.Rounded.CleaningServices, Icons.Rounded.BatteryChargingFull, Icons.Rounded.Wifi, Icons.Rounded.Public),
+            if (fa) listOf("خانه", "پاک‌سازی", "سرعت", "اینترنت", "تحریم") else listOf("Home", "Clean", "Boost", "Net", "Bypass"),
             tab, { tab = it }
         )
         Spacer(Modifier.height(10.dp))

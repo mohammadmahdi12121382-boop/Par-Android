@@ -204,30 +204,53 @@ fun LangSwitch(fa: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** منوی پایین: دایره‌ی نارنجی با فنر زیر آیکون انتخاب‌شده می‌لغزه */
+/** منوی پایین: دایره‌ی نارنجی زیر آیکون انتخاب‌شده؛ با هر انتخاب کمی به قرص باز می‌شه، اسم بخش رو نشون می‌ده و برمی‌گرده */
 @Composable
-fun BottomNav(icons: List<ImageVector>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun BottomNav(icons: List<ImageVector>, labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val pal = LocalPal.current
+    var expanded by remember { mutableStateOf(true) }
+    LaunchedEffect(selected) {
+        expanded = true
+        delay(1500)
+        expanded = false
+    }
+    val ex by animateFloatAsState(if (expanded) 1f else 0f, spring(dampingRatio = 0.65f, stiffness = 220f), label = "ex")
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(
             modifier.fillMaxWidth().height(68.dp)
                 .shadow(18.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .clip(CircleShape).background(pal.card)
         ) {
-            val w = maxWidth / icons.size
-            val x by animateDpAsState(w * selected, spring(dampingRatio = 0.6f, stiffness = 300f), label = "nav")
-            Box(Modifier.offset(x = x).width(w).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(52.dp).shadow(10.dp, CircleShape, ambientColor = Orange, spotColor = Orange).clip(CircleShape).background(OrangeBrush))
-            }
+            val total = maxWidth
+            val w = total / icons.size
+            val pillW = 52.dp + 58.dp * ex
+            val center by animateDpAsState(w * selected + w / 2, spring(dampingRatio = 0.7f, stiffness = 300f), label = "navc")
+            val left = (center - pillW / 2).coerceIn(4.dp, total - pillW - 4.dp)
+            // آیکون‌ها (آیکون انتخاب‌شده داخل قرص کشیده می‌شه)
             Row(Modifier.fillMaxSize()) {
                 icons.forEachIndexed { i, ic ->
-                    val sc by animateFloatAsState(if (i == selected) 1.12f else 1f, spring(dampingRatio = 0.5f, stiffness = 400f), label = "ni")
                     Box(
                         Modifier.weight(1f).fillMaxHeight()
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(ic, null, tint = if (i == selected) Color.White else pal.sub, modifier = Modifier.size(26.dp).scale(sc))
+                        if (i != selected) Icon(ic, null, tint = pal.sub, modifier = Modifier.size(26.dp))
+                    }
+                }
+            }
+            Box(
+                Modifier.offset(x = left, y = 8.dp).width(pillW).height(52.dp)
+                    .shadow(10.dp, CircleShape, ambientColor = Orange, spotColor = Orange)
+                    .clip(CircleShape).background(OrangeBrush),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icons[selected], null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    Box(Modifier.width((60 * ex).dp).padding(start = (6 * ex).dp).graphicsLayer { alpha = ex }) {
+                        androidx.compose.material3.Text(
+                            labels[selected], maxLines = 1, softWrap = false, color = Color.White,
+                            style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        )
                     }
                 }
             }

@@ -96,6 +96,7 @@ fun BoostTab(mem: Mem, onChanged: () -> Unit) {
                 Column {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
+                            T(tr(fa, "رم در حال استفاده", "RAM in use"), 15.sp, FontWeight.SemiBold, pal.sub)
                             T(pct(fa, (used * 100).toInt()), 60.sp, FontWeight.Light)
                             T(fmtBytes(mem.total - mem.avail, fa) + " / " + fmtBytes(mem.total, fa), 12.sp, FontWeight.Normal, pal.sub)
                         }
@@ -126,6 +127,8 @@ fun BoostTab(mem: Mem, onChanged: () -> Unit) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.BatteryChargingFull, null, tint = Orange, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(8.dp))
+                        T(tr(fa, "برنامه‌های پرمصرف", "Heavy apps"), 15.sp, FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         val h = heavy.orEmpty()
                         val targets = h.filter { it.pkg !in prot }
