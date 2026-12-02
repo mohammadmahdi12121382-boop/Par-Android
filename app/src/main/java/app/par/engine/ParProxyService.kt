@@ -58,11 +58,14 @@ class ParProxyService : VpnService() {
         try {
             ParVpnService.stop(this) // VPN فقط‌DNS رو ببند؛ همزمان دو تا VPN نمی‌شه
             val outbound = org.json.JSONObject(outJson)
+            CrashLog.clear(this)
+            CrashLog.mark(this, "xray start")
             val x = XrayRunner(this, "main")
             if (!x.start(XrayConfig.single(outbound, PORT), PORT)) {
                 x.stop(); _failed.value = true; return@synchronized
             }
             xray = x
+            CrashLog.clearMark(this)
 
             val b = Builder()
                 .setSession("Par")
@@ -82,9 +85,12 @@ class ParProxyService : VpnService() {
                 "socks5:\n  port: $PORT\n  address: 127.0.0.1\n  udp: 'udp'\n" +
                 "misc:\n  log-level: warn\n"
             )
+            CrashLog.mark(this, "tunnel start")
             TProxyService.TProxyStartService(yml.absolutePath, fd.fd)
             _active.value = name
+            Thread { try { Thread.sleep(4000) } catch (e: Exception) { }; CrashLog.clearMark(this) }.start()
         } catch (e: Throwable) {
+            CrashLog.note(this, e)
             shutdown()
             _failed.value = true
         }

@@ -45,7 +45,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.par.engine.Carrier
 import app.par.engine.ConfigSources
+import app.par.engine.CrashLog
+import app.par.engine.ProxyStore
 import app.par.engine.ParProxyService
 import app.par.engine.ProxyNode
 import app.par.engine.ProxyResult
@@ -66,14 +69,18 @@ fun BypassTab() {
     val ctx = LocalContext.current
     val fa = LocalFa.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { ctx.getSharedPreferences("par", Context.MODE_PRIVATE) }
     val active by ParProxyService.active.collectAsState()
     val failed by ParProxyService.failed.collectAsState()
-    var phase by remember { mutableIntStateOf(0) } // 0 آماده ، 1 دریافت ، 2 تست ، 3 تموم
+    var carrier by remember { mutableStateOf(Carrier.byId(prefs.getString("carrier", null)) ?: Carrier.detect(ctx)) }
+    var phase by remember { mutableIntStateOf(0) } // 0 آماده ، 1 دریافت ، 2 تأخیر ، 3 سرعت
     val rows = remember { mutableStateListOf<ProxyResult>() }
-    var winner by remember { mutableStateOf<ProxyNode?>(null) }
-    var ytMs by remember { mutableIntStateOf(-3) } // -3 نامشخص ، -1 نشد
+    var saved by remember { mutableStateOf(ProxyStore.load(ctx, carrier).let { ProxyStore.sorted(it) }) }
+    var ytMs by remember { mutableIntStateOf(-3) }
     var pending by remember { mutableStateOf<ProxyNode?>(null) }
+    var crash by remember { mutableStateOf(CrashLog.report(ctx)) }
     val ready = remember { XrayRunner.available(ctx) }
+    val busy = phase != 0
 
     fun connect(n: ProxyNode) {
         ytMs = -3
@@ -101,15 +108,28 @@ fun BypassTab() {
         }
     }
 
-    fun run() {
-        if (phase == 1 || phase == 2) return
+    fun pickCarrier(c: Carrier) {
+        if (busy) return
+        carrier = c
+        prefs.edit().putString("carrier", c.id).apply()
+        saved = ProxyStore.sorted(ProxyStore.load(ctx, c))
+        rows.clear()
+    }
+
+    /** fetch=true: کانفیگ‌های تازه می‌گیره؛ false: فقط ذخیره‌شده‌ها رو دوباره می‌سنجه */
+    fun run(fetch: Boolean) {
+        if (busy) return
+        val c = carrier
         scope.launch {
-            phase = 1
-            rows.clear(); winner = null; ytMs = -3
-            val nodes = ConfigSources.fetchCandidates(48)
+            rows.clear(); ytMs = -3
+            val nodes: List<ProxyNode>
+            if (fetch) {
+                phase = 1
+                nodes = ConfigSources.fetchCandidates(96)
+            } else nodes = saved.map { it.node }
             if (nodes.isEmpty()) {
                 phase = 0
-                Toast.makeText(ctx, tr(fa, "کانفیگی دریافت نشد؛ اینترنتت رو چک کن", "Couldn't get any configs; check your internet"), Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, tr(fa, "کانفیگی پیدا نشد؛ اینترنتت رو چک کن", "No configs found; check your internet"), Toast.LENGTH_LONG).show()
                 return@launch
             }
             rows.addAll(nodes.map { ProxyResult(it, -2) })
@@ -118,9 +138,21 @@ fun BypassTab() {
                 val i = rows.indexOfFirst { it.node.key == r.node.key }
                 if (i >= 0) rows[i] = r
             }
-            val best = ProxyTester.best(res)
-            winner = best?.node
-            phase = 3
+            saved = ProxyStore.merge(ctx, c, res, keepOld = fetch)
+            // مرحله‌ی دوم: سرعت واقعی ۸ تای برتر
+            val top = ProxyStore.sorted(res).filter { it.ms >= 0 }.take(8)
+            if (top.isNotEmpty()) {
+                phase = 3
+                val sp = ProxyTester.speedTop(ctx, top) { r ->
+                    val i = rows.indexOfFirst { it.node.key == r.node.key }
+                    if (i >= 0) rows[i] = r
+                }
+                val all = res.map { r -> sp.firstOrNull { it.node.key == r.node.key } ?: r }
+                saved = ProxyStore.merge(ctx, c, all, keepOld = fetch)
+            }
+            rows.clear()
+            phase = 0
+            val best = saved.firstOrNull { it.ms >= 0 }
             if (best != null) connectOrAsk(best.node)
             else Toast.makeText(ctx, tr(fa, "هیچ کانفیگی یوتیوب رو باز نکرد", "No config could open YouTube"), Toast.LENGTH_LONG).show()
         }
@@ -135,8 +167,8 @@ fun BypassTab() {
             Spacer(Modifier.height(4.dp))
             T(
                 tr(fa,
-                    "پَر کانفیگ‌های رایگان رو از منابع عمومی می‌گیره، همه رو روی اینترنت خودت با یوتیوب تست می‌کنه و سریع‌ترین رو وصل می‌کنه. اندروید یه آیکون کلید نشون می‌ده.",
-                    "Par downloads free configs from public sources, tests them all with YouTube on your own connection and connects the fastest. Android shows a key icon."),
+                    "پَر کانفیگ‌های رایگان رو می‌گیره، روی اینترنت خودت با یوتیوب (تأخیر + سرعت دانلود واقعی) تست می‌کنه و بهترین‌ها رو برای هر اپراتور جدا ذخیره می‌کنه؛ دفعه‌ی بعد لازم نیست دوباره جستجو کنی.",
+                    "Par fetches free configs, tests them on your connection with YouTube (latency + real download speed) and saves the best ones per carrier, so you don't need to search again next time."),
                 13.sp, FontWeight.Normal
             )
             Spacer(Modifier.height(10.dp))
@@ -153,6 +185,24 @@ fun BypassTab() {
             }
             Spacer(Modifier.height(10.dp))
 
+            val cr = crash
+            if (cr != null) {
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFFF6B4A).copy(alpha = 0.25f)).padding(12.dp)
+                ) {
+                    Column {
+                        T(tr(fa, "دفعه‌ی قبل برنامه موقع اتصال بسته شد. این متن رو برای من بفرست:", "The app closed while connecting last time. Send me this text:"), 12.sp, FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        T(cr.take(900), 10.sp, FontWeight.Normal)
+                        Spacer(Modifier.height(6.dp))
+                        T(tr(fa, "بستن پیام", "Dismiss"), 12.sp, FontWeight.Bold,
+                            modifier = Modifier.clickable { CrashLog.clear(ctx); crash = null })
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
             if (!ready) {
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
@@ -167,6 +217,26 @@ fun BypassTab() {
                 }
                 return@Column
             }
+
+            // انتخاب اپراتور
+            T(tr(fa, "اینترنت شما:", "Your internet:"), 12.sp, FontWeight.Normal)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Carrier.values().forEach { c ->
+                    val sel = c == carrier
+                    Box(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            .background(if (sel) Color.White else Color.White.copy(alpha = 0.16f))
+                            .clickable { pickCarrier(c) }
+                            .padding(vertical = 8.dp, horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        T(tr(fa, c.fa, c.en), 11.sp, FontWeight.SemiBold,
+                            color = if (sel) Color(0xFF1E4D2B) else Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
 
             val a = active
             if (a != null) {
@@ -197,14 +267,26 @@ fun BypassTab() {
                 Spacer(Modifier.height(8.dp))
             }
 
+            val best = saved.firstOrNull { it.ms >= 0 }
+            if (best != null && a == null) {
+                GlassButton(tr(fa, "وصل شدن به بهترین ذخیره‌شده", "Connect to best saved"), accent = Mint, enabled = !busy) {
+                    connectOrAsk(best.node)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             GlassButton(
                 when (phase) {
                     1 -> tr(fa, "در حال دریافت کانفیگ‌ها…", "Getting configs…")
-                    2 -> tr(fa, "در حال تست ", "Testing ") + num(fa, doneCount) + "/" + num(fa, rows.size)
-                    else -> if (a != null) tr(fa, "تست دوباره", "Test again") else tr(fa, "سریع‌ترین برای یوتیوب رو پیدا کن و وصل شو", "Find fastest for YouTube & connect")
+                    2 -> tr(fa, "تست تأخیر ", "Latency ") + num(fa, doneCount) + "/" + num(fa, rows.size)
+                    3 -> tr(fa, "اندازه‌گیری سرعت دانلود…", "Measuring download speed…")
+                    else -> tr(fa, "جستجوی کانفیگ جدید", "Search new configs")
                 },
-                accent = Violet, enabled = phase != 1 && phase != 2
-            ) { run() }
+                accent = Violet, enabled = !busy
+            ) { run(true) }
+            if (saved.isNotEmpty() && !busy) {
+                Spacer(Modifier.height(8.dp))
+                GlassButton(tr(fa, "تست دوباره‌ی ذخیره‌شده‌ها", "Re-test saved"), accent = Teal) { run(false) }
+            }
 
             if (phase == 2) {
                 Spacer(Modifier.height(10.dp))
@@ -216,20 +298,28 @@ fun BypassTab() {
                 }
             }
 
-            if (rows.isNotEmpty()) {
+            // در حال تست: ردیف‌های زنده (فقط سالم‌ها/در انتظار)؛ وگرنه لیست ذخیره‌شده
+            val shown: List<ProxyResult> =
+                if (busy && rows.isNotEmpty()) ProxyStore.sorted(rows.toList()).filter { it.ms != -1 }.take(14)
+                else saved.take(15)
+            if (shown.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
-                val shown = if (phase == 3) rows.sortedWith(compareBy<ProxyResult>({ if (it.ms < 0) 1 else 0 }, { it.ms }))
-                else rows.toList()
+                T(
+                    if (busy) tr(fa, "نتیجه‌ی زنده", "Live results")
+                    else tr(fa, "ذخیره‌شده برای ", "Saved for ") + tr(fa, carrier.fa, carrier.en),
+                    12.sp, FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
                 val maxMs = maxOf(2000, shown.maxOfOrNull { it.ms } ?: 0)
-                shown.take(if (phase == 3) 15 else 48).forEach { r ->
-                    BypassRow(r, winner?.key == r.node.key, maxMs, a == r.node.name) {
-                        if (r.ms >= 0) connectOrAsk(r.node)
+                shown.forEachIndexed { idx, r ->
+                    BypassRow(r, idx == 0 && !busy, maxMs, a == r.node.name) {
+                        if (r.ms >= 0 && !busy) connectOrAsk(r.node)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
                 T(
-                    tr(fa, "روی هر کدوم بزنی به همون وصل می‌شی. هرچی نوار بلندتر، یوتیوب سریع‌تر.",
-                        "Tap any one to connect to it. Longer bar = faster YouTube."),
+                    tr(fa, "روی هر کدوم بزنی به همون وصل می‌شی. بالاتر = سریع‌تر.",
+                        "Tap any one to connect to it. Higher = faster."),
                     12.sp, FontWeight.Normal
                 )
             }
@@ -245,7 +335,8 @@ private fun BypassRow(r: ProxyResult, isBest: Boolean, maxMs: Int, isActive: Boo
         0.25f, 0.7f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse), label = "bpulse"
     )
     val target = when {
-        r.ms >= 0 -> (1f - r.ms / maxMs.toFloat()).coerceIn(0.08f, 1f)
+        r.ms >= 0 && r.mbps > 0 -> (r.mbps / 20.0).toFloat().coerceIn(0.1f, 1f)
+        r.ms >= 0 -> (0.6f * (1f - r.ms / maxMs.toFloat())).coerceIn(0.06f, 0.6f)
         r.ms == -2 -> 0.35f
         else -> 0f
     }
@@ -276,6 +367,7 @@ private fun BypassRow(r: ProxyResult, isBest: Boolean, maxMs: Int, isActive: Boo
         Box(Modifier.width(64.dp), contentAlignment = Alignment.CenterEnd) {
             T(
                 when {
+                    r.ms >= 0 && r.mbps > 0 -> num(fa, r.mbps, 1) + " Mbps"
                     r.ms >= 0 -> num(fa, r.ms) + tr(fa, " م‌ث", " ms")
                     r.ms == -2 -> "…"
                     else -> "✕"

@@ -12,12 +12,12 @@ import java.net.Proxy
 import java.net.URL
 
 /** ms: -2 هنوز تست نشده ، -1 نشد */
-data class ProxyResult(val node: ProxyNode, val ms: Int)
+data class ProxyResult(val node: ProxyNode, val ms: Int, val mbps: Double = -1.0)
 
 /** تست اینکه هر کانفیگ چقدر سریع یوتیوب رو روی همین اینترنت باز می‌کنه. */
 object ProxyTester {
     const val BASE_PORT = 21000
-    private const val BATCH = 16
+    private const val BATCH = 24
 
     suspend fun testAll(
         ctx: Context, nodes: List<ProxyNode>, onResult: (ProxyResult) -> Unit
@@ -48,7 +48,59 @@ object ProxyTester {
         results
     }
 
-    fun best(r: List<ProxyResult>): ProxyResult? = r.filter { it.ms >= 0 }.minByOrNull { it.ms }
+    fun best(r: List<ProxyResult>): ProxyResult? = ProxyStore.sorted(r).firstOrNull { it.ms >= 0 }
+
+    /** مرحله‌ی دوم: سرعت دانلود واقعی (Mbps) برای چند کانفیگ برتر؛ یکی‌یکی تا پهنای باند بینشون تقسیم نشه. */
+    suspend fun speedTop(ctx: Context, top: List<ProxyResult>, onResult: (ProxyResult) -> Unit): List<ProxyResult> =
+        withContext(Dispatchers.IO) {
+            val out = ArrayList<ProxyResult>()
+            if (top.isEmpty()) return@withContext out
+            val runner = XrayRunner(ctx, "speed")
+            if (!runner.start(XrayConfig.test(top.map { it.node }, BASE_PORT + 100), BASE_PORT + 100)) {
+                runner.stop()
+                return@withContext top
+            }
+            try {
+                top.forEachIndexed { i, r ->
+                    val res = r.copy(mbps = throughput(BASE_PORT + 100 + i))
+                    out.add(res); onResult(res)
+                }
+            } finally { runner.stop() }
+            out
+        }
+
+    private val SPEED_URLS = listOf(
+        "https://speed.cloudflare.com/__down?bytes=25000000",
+        "https://proof.ovh.net/files/10Mb.dat"
+    )
+
+    /** سرعت دانلود از طریق پراکسی (Mbps)، ۴ ثانیه. */
+    fun throughput(port: Int): Double {
+        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
+        for (u in SPEED_URLS) {
+            try {
+                val c = URL(u).openConnection(proxy) as HttpURLConnection
+                c.connectTimeout = 5000; c.readTimeout = 4000; c.useCaches = false
+                var total = 0L
+                var t0 = 0L
+                c.inputStream.use { i ->
+                    val buf = ByteArray(32 * 1024)
+                    val end = System.nanoTime() + 4_500_000_000L
+                    while (System.nanoTime() < end) {
+                        val r = i.read(buf)
+                        if (r < 0) break
+                        if (t0 == 0L) t0 = System.nanoTime() // از اولین بایت
+                        else total += r
+                    }
+                }
+                c.disconnect()
+                if (t0 != 0L && total > 20_000) {
+                    return total * 8.0 / ((System.nanoTime() - t0) / 1e9) / 1e6
+                }
+            } catch (e: Exception) { }
+        }
+        return 0.0
+    }
 
     /** زمان کل (میلی‌ثانیه) = باز کردن یوتیوب + دانلود یه تصویر از ytimg. -1 = نشد. */
     fun probe(port: Int): Int {
