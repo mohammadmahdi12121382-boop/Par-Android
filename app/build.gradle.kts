@@ -16,6 +16,11 @@ android {
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = build
         versionName = "1.$build"
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
 
     // امضای ثابت: بدون اون، آپدیت روی نسخه‌ی قبلی نصب نمی‌شه

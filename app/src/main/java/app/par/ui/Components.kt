@@ -198,7 +198,7 @@ fun TabPills(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
                     contentAlignment = Alignment.Center
                 ) {
-                    T(label, 15.sp, FontWeight.SemiBold, color = c)
+                    T(label, if (labels.size > 4) 12.sp else 15.sp, FontWeight.SemiBold, color = c)
                 }
             }
         }

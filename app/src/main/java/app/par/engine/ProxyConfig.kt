@@ -1,0 +1,276 @@
+package app.par.engine
+
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLDecoder
+
+/** یک کانفیگ (لینک اشتراکی) که به خروجی Xray تبدیل شده. */
+data class ProxyNode(
+    val name: String,
+    val proto: String,
+    val host: String,
+    val port: Int,
+    val link: String,
+    val outbound: JSONObject
+) {
+    val key: String get() = link.substringBefore('#')
+}
+
+/** vmess:// vless:// trojan:// ss:// → خروجی Xray. هر چیز نامعتبر یا پشتیبانی‌نشده null می‌شه. */
+object ProxyParser {
+    private val UUID = Regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+    private val SS_METHODS = setOf(
+        "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "chacha20-poly1305",
+        "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"
+    )
+
+    fun b64(s: String): String {
+        var t = s.trim().replace('-', '+').replace('_', '/')
+        while (t.length % 4 != 0) t += "="
+        return String(Base64.decode(t, Base64.DEFAULT), Charsets.UTF_8)
+    }
+
+    private fun dec(s: String) = try { URLDecoder.decode(s, "UTF-8") } catch (e: Exception) { s }
+
+    private fun query(q: String): Map<String, String> =
+        q.split('&').mapNotNull {
+            val i = it.indexOf('=')
+            if (i < 0) null else dec(it.substring(0, i)) to dec(it.substring(i + 1))
+        }.toMap()
+
+    private fun hostPort(hp: String): Pair<String, Int>? {
+        val i = hp.lastIndexOf(':')
+        if (i <= 0) return null
+        var h = hp.substring(0, i)
+        if (h.startsWith("[") && h.endsWith("]")) h = h.substring(1, h.length - 1)
+        val p = hp.substring(i + 1).trim().toIntOrNull() ?: return null
+        if (p !in 1..65535 || h.isBlank()) return null
+        return h to p
+    }
+
+    fun parseList(text: String): List<ProxyNode> {
+        var body = text.trim()
+        if (body.isEmpty()) return emptyList()
+        if (!body.contains("://")) {
+            body = try { b64(body.replace("\n", "").replace("\r", "")) } catch (e: Exception) { body }
+        }
+        val seen = HashSet<String>()
+        val out = ArrayList<ProxyNode>()
+        for (line in body.lineSequence()) {
+            val l = line.trim()
+            if (l.isEmpty()) continue
+            val n = parse(l) ?: continue
+            if (seen.add(n.key)) out.add(n)
+        }
+        return out
+    }
+
+    fun parse(link: String): ProxyNode? = try {
+        when {
+            link.startsWith("vmess://") -> vmess(link)
+            link.startsWith("vless://") -> vless(link)
+            link.startsWith("trojan://") -> trojan(link)
+            link.startsWith("ss://") -> ss(link)
+            else -> null
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    // ───── تنظیمات انتقال (tcp / ws / grpc / httpupgrade / h2) و امنیت (tls / reality) ─────
+    private fun stream(net: String, sec: String, q: Map<String, String>, addr: String): JSONObject? {
+        val network = when (net) {
+            "", "tcp" -> "tcp"
+            "ws" -> "ws"
+            "grpc" -> "grpc"
+            "httpupgrade" -> "httpupgrade"
+            "h2", "http" -> "http"
+            else -> return null
+        }
+        if (network == "tcp" && (q["headerType"] ?: q["type"]) == "http") return null
+        val s = JSONObject().put("network", network)
+        val host = q["host"] ?: ""
+        val path = q["path"] ?: ""
+        when (network) {
+            "ws" -> s.put("wsSettings", JSONObject().put("path", path.ifEmpty { "/" }).apply {
+                if (host.isNotEmpty()) put("headers", JSONObject().put("Host", host))
+            })
+            "grpc" -> s.put("grpcSettings", JSONObject().put("serviceName", q["serviceName"] ?: path))
+            "httpupgrade" -> s.put("httpupgradeSettings", JSONObject().put("path", path.ifEmpty { "/" }).apply {
+                if (host.isNotEmpty()) put("host", host)
+            })
+            "http" -> s.put("httpSettings", JSONObject().put("path", path.ifEmpty { "/" }).apply {
+                if (host.isNotEmpty()) put("host", JSONArray().put(host))
+            })
+        }
+        when (sec) {
+            "tls" -> {
+                s.put("security", "tls")
+                s.put("tlsSettings", JSONObject()
+                    .put("serverName", (q["sni"] ?: "").ifEmpty { host.ifEmpty { addr } })
+                    .put("fingerprint", (q["fp"] ?: "").ifEmpty { "chrome" })
+                    .put("allowInsecure", q["allowInsecure"] == "1" || q["insecure"] == "1")
+                    .apply {
+                        val alpn = q["alpn"]
+                        if (!alpn.isNullOrEmpty()) put("alpn", JSONArray(alpn.split(',')))
+                    })
+            }
+            "reality" -> {
+                val pbk = q["pbk"]
+                if (pbk.isNullOrEmpty()) return null
+                s.put("security", "reality")
+                s.put("realitySettings", JSONObject()
+                    .put("serverName", q["sni"] ?: "")
+                    .put("fingerprint", (q["fp"] ?: "").ifEmpty { "chrome" })
+                    .put("publicKey", pbk)
+                    .put("shortId", q["sid"] ?: "")
+                    .put("spiderX", q["spx"] ?: ""))
+            }
+            "", "none" -> {}
+            else -> return null
+        }
+        return s
+    }
+
+    private fun vmess(link: String): ProxyNode? {
+        val j = JSONObject(b64(link.removePrefix("vmess://").substringBefore('#')))
+        val host = j.optString("add")
+        val port = j.optString("port").toIntOrNull() ?: return null
+        val id = j.optString("id")
+        if (host.isBlank() || port !in 1..65535 || !UUID.matches(id)) return null
+        val path = j.optString("path")
+        val q = mapOf(
+            "host" to j.optString("host"), "path" to path, "sni" to j.optString("sni"),
+            "fp" to j.optString("fp"), "alpn" to j.optString("alpn"),
+            "serviceName" to path, "type" to j.optString("type")
+        )
+        val sec = if (j.optString("tls") == "tls") "tls" else ""
+        val st = stream(j.optString("net", "tcp"), sec, q, host) ?: return null
+        val user = JSONObject().put("id", id)
+            .put("alterId", j.optString("aid", "0").toIntOrNull() ?: 0)
+            .put("security", j.optString("scy", "auto").ifEmpty { "auto" })
+        val out = JSONObject().put("protocol", "vmess")
+            .put("settings", JSONObject().put("vnext", JSONArray().put(
+                JSONObject().put("address", host).put("port", port).put("users", JSONArray().put(user))
+            )))
+            .put("streamSettings", st)
+        return ProxyNode(j.optString("ps", "$host:$port"), "vmess", host, port, link, out)
+    }
+
+    private fun vless(link: String): ProxyNode? {
+        val rest = link.removePrefix("vless://")
+        val name = dec(rest.substringAfter('#', ""))
+        val noFrag = rest.substringBefore('#')
+        val main = noFrag.substringBefore('?')
+        val q = query(noFrag.substringAfter('?', ""))
+        val at = main.lastIndexOf('@')
+        if (at < 0) return null
+        val id = dec(main.substring(0, at))
+        if (!UUID.matches(id)) return null
+        val (host, port) = hostPort(main.substring(at + 1)) ?: return null
+        val st = stream(q["type"] ?: "tcp", q["security"] ?: "", q, host) ?: return null
+        val user = JSONObject().put("id", id).put("encryption", (q["encryption"] ?: "none").ifEmpty { "none" })
+        q["flow"]?.takeIf { it.isNotEmpty() }?.let { user.put("flow", it) }
+        val out = JSONObject().put("protocol", "vless")
+            .put("settings", JSONObject().put("vnext", JSONArray().put(
+                JSONObject().put("address", host).put("port", port).put("users", JSONArray().put(user))
+            )))
+            .put("streamSettings", st)
+        return ProxyNode(name.ifEmpty { "$host:$port" }, "vless", host, port, link, out)
+    }
+
+    private fun trojan(link: String): ProxyNode? {
+        val rest = link.removePrefix("trojan://")
+        val name = dec(rest.substringAfter('#', ""))
+        val noFrag = rest.substringBefore('#')
+        val main = noFrag.substringBefore('?')
+        val q = query(noFrag.substringAfter('?', ""))
+        val at = main.lastIndexOf('@')
+        if (at < 0) return null
+        val pass = dec(main.substring(0, at))
+        if (pass.isEmpty()) return null
+        val (host, port) = hostPort(main.substring(at + 1)) ?: return null
+        val st = stream(q["type"] ?: "tcp", q["security"] ?: "tls", q, host) ?: return null
+        val out = JSONObject().put("protocol", "trojan")
+            .put("settings", JSONObject().put("servers", JSONArray().put(
+                JSONObject().put("address", host).put("port", port).put("password", pass)
+            )))
+            .put("streamSettings", st)
+        return ProxyNode(name.ifEmpty { "$host:$port" }, "trojan", host, port, link, out)
+    }
+
+    private fun ss(link: String): ProxyNode? {
+        val rest = link.removePrefix("ss://")
+        if (rest.contains("plugin=")) return null
+        val name = dec(rest.substringAfter('#', ""))
+        val main = rest.substringBefore('#').substringBefore('?')
+        val ui: String
+        val hp: String
+        if (main.contains('@')) {
+            val at = main.lastIndexOf('@')
+            ui = main.substring(0, at).let { if (it.contains(':')) dec(it) else b64(it) }
+            hp = main.substring(at + 1)
+        } else {
+            val d = b64(main)
+            val at = d.lastIndexOf('@')
+            if (at < 0) return null
+            ui = d.substring(0, at)
+            hp = d.substring(at + 1)
+        }
+        val c = ui.indexOf(':')
+        if (c < 0) return null
+        val method = ui.substring(0, c).lowercase()
+        val pass = ui.substring(c + 1)
+        if (method !in SS_METHODS || pass.isEmpty()) return null
+        val (host, port) = hostPort(hp) ?: return null
+        val out = JSONObject().put("protocol", "shadowsocks")
+            .put("settings", JSONObject().put("servers", JSONArray().put(
+                JSONObject().put("address", host).put("port", port).put("method", method).put("password", pass)
+            )))
+        return ProxyNode(name.ifEmpty { "$host:$port" }, "ss", host, port, link, out)
+    }
+}
+
+/** ساخت فایل تنظیمات Xray */
+object XrayConfig {
+
+    /** یک خروجی؛ ورودی SOCKS محلی (برای VPN). */
+    fun single(outbound: JSONObject, port: Int): String {
+        val proxy = JSONObject(outbound.toString()).put("tag", "proxy")
+        return JSONObject()
+            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("inbounds", JSONArray().put(
+                JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", port)
+                    .put("protocol", "socks")
+                    .put("settings", JSONObject().put("auth", "noauth").put("udp", true).put("ip", "127.0.0.1"))
+                    .put("sniffing", JSONObject().put("enabled", true)
+                        .put("destOverride", JSONArray().put("http").put("tls")))
+            ))
+            .put("outbounds", JSONArray().put(proxy)
+                .put(JSONObject().put("protocol", "freedom").put("tag", "direct")))
+            .toString()
+    }
+
+    /** چند کانفیگ هم‌زمان برای تست: هر کدوم یک پورت SOCKS خودش رو داره. */
+    fun test(nodes: List<ProxyNode>, basePort: Int): String {
+        val inbounds = JSONArray()
+        val outbounds = JSONArray()
+        val rules = JSONArray()
+        nodes.forEachIndexed { i, n ->
+            inbounds.put(
+                JSONObject().put("tag", "in$i").put("listen", "127.0.0.1").put("port", basePort + i)
+                    .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false))
+            )
+            outbounds.put(JSONObject(n.outbound.toString()).put("tag", "out$i"))
+            rules.put(JSONObject().put("type", "field").put("inboundTag", JSONArray().put("in$i")).put("outboundTag", "out$i"))
+        }
+        outbounds.put(JSONObject().put("protocol", "freedom").put("tag", "direct"))
+        return JSONObject()
+            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("inbounds", inbounds)
+            .put("outbounds", outbounds)
+            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
+            .toString()
+    }
+}

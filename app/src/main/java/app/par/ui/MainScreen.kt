@@ -122,7 +122,7 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
                 }
                 Spacer(Modifier.height(14.dp))
                 TabPills(
-                    if (fa) listOf("خانه", "پاک‌سازی", "سرعت", "اینترنت") else listOf("Home", "Clean", "Speed", "Internet"),
+                    if (fa) listOf("خانه", "پاک‌سازی", "سرعت", "اینترنت", "تحریم") else listOf("Home", "Clean", "Speed", "Net", "Bypass"),
                     tab, { tab = it }
                 )
             }
@@ -152,7 +152,8 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
                     0 -> HomeTab(onFinished = refresh, onGo = { tab = it })
                     1 -> CleanTab(onChanged = refresh)
                     2 -> BoostTab(mem = mem, onChanged = refresh)
-                    else -> NetTab()
+                    3 -> NetTab()
+                    else -> BypassTab()
                 }
             }
         }

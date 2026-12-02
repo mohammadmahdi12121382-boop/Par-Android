@@ -1,0 +1,11 @@
+[
+  {"name": "barry-far", "urls": [
+    "https://raw.githubusercontent.com/barry-far/V2ray-config/main/All_Configs_Sub.txt",
+    "https://cdn.jsdelivr.net/gh/barry-far/V2ray-config@main/All_Configs_Sub.txt"]},
+  {"name": "Epodonios", "urls": [
+    "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt",
+    "https://cdn.jsdelivr.net/gh/Epodonios/v2ray-configs@main/All_Configs_Sub.txt"]},
+  {"name": "barry-far vless", "urls": [
+    "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Splitted-By-Protocol/vless.txt",
+    "https://cdn.jsdelivr.net/gh/barry-far/V2ray-config@main/Splitted-By-Protocol/vless.txt"]}
+]
