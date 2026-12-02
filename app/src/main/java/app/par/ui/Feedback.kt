@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -142,7 +143,7 @@ fun TrashFeedback() {
                     Box(
                         Modifier
                             .align(Alignment.CenterStart)
-                            .offset { IntOffset((dir * f * (wPx - trashPx - 60f)).roundToInt(), (-sin(PI * f) * hopPx).toFloat().roundToInt()) }
+                            .absoluteOffset { IntOffset((dir * f * (wPx - trashPx - 60f)).roundToInt(), (-sin(PI * f) * hopPx).toFloat().roundToInt()) }
                             .scale(1f - 0.8f * f)
                             .rotate(dir * 560f * f)
                             .graphicsLayer { alpha = if (f > 0.93f) (1f - f) / 0.07f else 1f }
