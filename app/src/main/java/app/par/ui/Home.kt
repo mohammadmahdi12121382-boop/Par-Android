@@ -140,35 +140,25 @@ fun HomeTab(mem: Mem, storage: Storage, score: Int, onFinished: () -> Unit) {
                         if (state == Run.Running) T(pct(fa, (prog * 100).toInt()), 15.sp, FontWeight.Bold, Color.White)
                     }
                     Spacer(Modifier.height(14.dp))
-                    androidx.compose.material3.Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(fontSize = 96.sp, fontWeight = FontWeight.Light)) { append(num(fa, score)) }
-                            withStyle(SpanStyle(fontSize = 34.sp, fontWeight = FontWeight.Light)) { append(if (fa) "٪" else "%") }
-                        },
-                        color = Color.White
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    T(
-                        when (step) {
-                            1 -> tr(fa, "در حال اسکن فایل‌های اضافه…", "Scanning junk files…")
-                            2 -> tr(fa, "پاک کردن کش…", "Clearing cache…")
-                            3 -> tr(fa, "پاک کردن کش برنامه‌های دیگه…", "Clearing other apps' cache…")
-                            4 -> tr(fa, "بستن برنامه‌های پس‌زمینه…", "Closing background apps…")
-                            5 -> tr(fa, "تموم شد! گوشی سبک‌تر شد", "Done! Your phone is lighter")
-                            else -> when {
-                                score >= 80 -> tr(fa, "گوشی‌ت وضعیت خوبی داره", "Your phone is in good shape")
-                                score >= 55 -> tr(fa, "گوشی‌ت می‌تونه سبک‌تر بشه", "Your phone could be lighter")
-                                else -> tr(fa, "گوشی‌ت سنگینه و نیاز به بهینه‌سازی داره", "Your phone is heavy and needs a boost")
-                            }
-                        },
-                        15.sp, FontWeight.SemiBold, Color.White
-                    )
-                    if (step == 0) {
-                        Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Text(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(fontSize = 84.sp, fontWeight = FontWeight.Light)) { append(num(fa, score)) }
+                                withStyle(SpanStyle(fontSize = 30.sp, fontWeight = FontWeight.Light)) { append(if (fa) "٪" else "%") }
+                            },
+                            color = Color.White
+                        )
+                        Spacer(Modifier.width(14.dp))
                         T(
-                            tr(fa, "این عدد از خالی بودن رم و حافظه حساب می‌شه. دکمه‌ی پایین رو بزن تا کش پاک بشه و برنامه‌های اضافه بسته بشن.",
-                                "This number comes from free RAM and storage. Tap the button below to clear cache and close extra apps."),
-                            12.sp, FontWeight.Normal, Color.White.copy(alpha = 0.85f)
+                            when (step) {
+                                1 -> tr(fa, "در حال اسکن…", "Scanning…")
+                                2 -> tr(fa, "پاک کردن کش…", "Clearing cache…")
+                                3 -> tr(fa, "کش برنامه‌های دیگه…", "Other apps' cache…")
+                                4 -> tr(fa, "بستن برنامه‌های اضافه…", "Closing extra apps…")
+                                5 -> tr(fa, "تموم شد!", "Done!")
+                                else -> tr(fa, "افزایش سرعت گوشی", "Phone speed boost")
+                            },
+                            17.sp, FontWeight.Bold, Color.White, Modifier.weight(1f)
                         )
                     }
                     Spacer(Modifier.height(18.dp))

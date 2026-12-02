@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -204,7 +205,7 @@ fun LangSwitch(fa: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** منوی پایین: دایره‌ی نارنجی زیر آیکون انتخاب‌شده؛ با هر انتخاب کمی به قرص باز می‌شه، اسم بخش رو نشون می‌ده و برمی‌گرده */
+/** منوی پایین: دایره‌ی نارنجی با هر انتخاب کمی به قرص باز می‌شه و اسم بخش رو نشون می‌ده؛ آیکون‌های کناری هل داده می‌شن و چیزی روی هم نمیفته */
 @Composable
 fun BottomNav(icons: List<ImageVector>, labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val pal = LocalPal.current
@@ -214,43 +215,39 @@ fun BottomNav(icons: List<ImageVector>, labels: List<String>, selected: Int, onS
         delay(1500)
         expanded = false
     }
-    val ex by animateFloatAsState(if (expanded) 1f else 0f, spring(dampingRatio = 0.65f, stiffness = 220f), label = "ex")
+    val exRaw by animateFloatAsState(if (expanded) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 220f), label = "ex")
+    val ex = exRaw.coerceIn(0f, 1f)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BoxWithConstraints(
+        Row(
             modifier.fillMaxWidth().height(68.dp)
                 .shadow(18.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .clip(CircleShape).background(pal.card)
         ) {
-            val total = maxWidth
-            val w = total / icons.size
-            val pillW = 52.dp + 58.dp * ex
-            val center by animateDpAsState(w * selected + w / 2, spring(dampingRatio = 0.7f, stiffness = 300f), label = "navc")
-            val left = (center - pillW / 2).coerceIn(4.dp, total - pillW - 4.dp)
-            // آیکون‌ها (آیکون انتخاب‌شده داخل قرص کشیده می‌شه)
-            Row(Modifier.fillMaxSize()) {
-                icons.forEachIndexed { i, ic ->
+            icons.forEachIndexed { i, ic ->
+                val sel = i == selected
+                val e = if (sel) ex else 0f
+                val pillRaw by animateFloatAsState(if (sel) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 300f), label = "pill")
+                val pill = pillRaw.coerceIn(0f, 1f)
+                Box(
+                    Modifier.weight(1f + 0.95f * e).fillMaxHeight()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
+                    contentAlignment = Alignment.Center
+                ) {
                     Box(
-                        Modifier.weight(1f).fillMaxHeight()
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (i != selected) Icon(ic, null, tint = pal.sub, modifier = Modifier.size(26.dp))
-                    }
-                }
-            }
-            Box(
-                Modifier.offset(x = left, y = 8.dp).width(pillW).height(52.dp)
-                    .shadow(10.dp, CircleShape, ambientColor = Orange, spotColor = Orange)
-                    .clip(CircleShape).background(OrangeBrush),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icons[selected], null, tint = Color.White, modifier = Modifier.size(26.dp))
-                    Box(Modifier.width((60 * ex).dp).padding(start = (6 * ex).dp).graphicsLayer { alpha = ex }) {
-                        androidx.compose.material3.Text(
-                            labels[selected], maxLines = 1, softWrap = false, color = Color.White,
-                            style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        )
+                        Modifier.fillMaxSize().padding(horizontal = 7.dp, vertical = 8.dp)
+                            .graphicsLayer { alpha = pill; scaleX = 0.6f + 0.4f * pillRaw; scaleY = 0.6f + 0.4f * pillRaw }
+                            .clip(CircleShape).background(OrangeBrush)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(ic, null, tint = lerp(pal.sub, Color.White, pill), modifier = Modifier.size(26.dp))
+                        if (sel && e > 0.01f) {
+                            Box(Modifier.width((58 * e).dp).padding(start = (6 * e).dp).clipToBounds().graphicsLayer { alpha = e }) {
+                                androidx.compose.material3.Text(
+                                    labels[i], maxLines = 1, softWrap = false, color = Color.White,
+                                    style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
                     }
                 }
             }
