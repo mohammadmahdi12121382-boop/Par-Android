@@ -68,7 +68,7 @@ class ParProxyService : VpnService() {
             CrashLog.clearMark(this)
 
             val b = Builder()
-                .setSession("Par")
+                .setSession("Mirza")
                 .setMtu(1500)
                 .addAddress("198.18.0.1", 32)
                 .addRoute("0.0.0.0", 0)

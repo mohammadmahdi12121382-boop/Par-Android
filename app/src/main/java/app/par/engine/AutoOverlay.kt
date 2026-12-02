@@ -23,7 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * صفحه‌ی تمام‌صفحه‌ای که وقتی پَر داره توی تنظیمات کار می‌کنه روی همه‌چیز میاد:
+ * صفحه‌ی تمام‌صفحه‌ای که وقتی میرزا داره توی تنظیمات کار می‌کنه روی همه‌چیز میاد:
  * آیکون و اسم برنامه، نوار پیشرفت و دکمه‌ی توقف. (از نوع TYPE_ACCESSIBILITY_OVERLAY؛ مجوز اضافه نمی‌خواد.)
  */
 class AutoOverlay(
@@ -48,7 +48,7 @@ class AutoOverlay(
         r.layoutDirection = if (fa) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         r.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xFF0F1235.toInt(), 0xFF3A2278.toInt(), 0xFF1E5A2B.toInt())
+            intArrayOf(0xFF17181C.toInt(), 0xFF3A1D0A.toInt(), 0xFFE85600.toInt())
         )
         r.isClickable = true // لمس‌ها رو می‌گیره تا کسی وسط کار چیزی رو بهم نریزه
 
@@ -91,7 +91,7 @@ class AutoOverlay(
             setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER
         }
         val hint = TextView(svc).apply {
-            text = if (fa) "پَر داره کار می‌کنه؛ به صفحه دست نزن ✨" else "Par is working; please don't touch the screen ✨"
+            text = if (fa) "میرزا داره کار می‌کنه؛ به صفحه دست نزن" else "Mirza is working; please don't touch the screen"
             setTextColor(0x99FFFFFF.toInt()); textSize = 12f; gravity = Gravity.CENTER
         }
         val cancel = TextView(svc).apply {
@@ -185,7 +185,7 @@ class AutoOverlay(
             rect.set(0f, 0f, width.toFloat(), h)
             c.drawRoundRect(rect, h / 2, h / 2, track)
             val w = (width * shown).coerceAtLeast(h)
-            fill.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, 0xFFFFB800.toInt(), 0xFF3DDC84.toInt(), Shader.TileMode.CLAMP)
+            fill.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, 0xFFFF7300.toInt(), 0xFFFFB36B.toInt(), Shader.TileMode.CLAMP)
             rect.set(0f, 0f, w, h)
             c.drawRoundRect(rect, h / 2, h / 2, fill)
         }

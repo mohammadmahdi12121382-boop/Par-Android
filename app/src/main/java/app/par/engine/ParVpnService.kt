@@ -46,7 +46,7 @@ class ParVpnService : VpnService() {
         shutdown()
         val fd = try {
             Builder()
-                .setSession("Par DNS")
+                .setSession("Mirza DNS")
                 .addAddress(VIRTUAL_CLIENT, 32)
                 .addDnsServer(VIRTUAL_DNS)
                 .addRoute(VIRTUAL_DNS, 32) // فقط همین آدرس وارد VPN می‌شه

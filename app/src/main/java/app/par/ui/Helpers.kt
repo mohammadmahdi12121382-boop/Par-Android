@@ -62,26 +62,22 @@ fun fmtBytes(b: Long, fa: Boolean): String {
 
 // ───────────── متن و کمک‌ها ─────────────
 
-/** متن سفید با سایه‌ی ملایم تا روی هر پس‌زمینه‌ای خونده بشه */
+/** متن با رنگ تم (روز/شب) */
 @Composable
 fun T(
     text: String,
     size: TextUnit = 15.sp,
     weight: FontWeight = FontWeight.Medium,
-    color: Color = Color.White,
+    color: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
     align: TextAlign? = null
 ) {
     Text(
         text = text,
         modifier = modifier,
-        color = color,
+        color = if (color == Color.Unspecified) LocalPal.current.text else color,
         textAlign = align,
-        style = TextStyle(
-            fontSize = size,
-            fontWeight = weight,
-            shadow = Shadow(Color.Black.copy(alpha = 0.25f), Offset(0f, 2f), 6f)
-        )
+        style = TextStyle(fontSize = size, fontWeight = weight)
     )
 }
 
