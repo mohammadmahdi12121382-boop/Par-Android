@@ -154,7 +154,7 @@ fun CleanTab(onChanged: () -> Unit) {
 
         Pop(5) {
             Row(
-                Modifier.fillMaxWidth().clip(CircleShape).background(pal.card)
+                Modifier.fillMaxWidth().frosted(CircleShape, 8.dp)
                     .clickable { ctx.openSafely(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -176,7 +176,7 @@ fun FillPill(
     val pal = LocalPal.current
     val f by animateFloatAsState(frac.coerceIn(0.04f, 1f), spring(dampingRatio = 0.8f, stiffness = 90f), label = "fp")
     Box(
-        Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(pal.card).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().height(56.dp).frosted(CircleShape, 8.dp).clickable(onClick = onClick)
     ) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(Orange.copy(alpha = 0.22f)))
         Row(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {

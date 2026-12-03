@@ -13,6 +13,9 @@ object ConfigSources {
     private const val LIST_URL =
         "https://raw.githubusercontent.com/mohammadmahdi12121382-boop/Par-Android/main/sources.json"
 
+    /** (منبع‌های سالم, کل منبع‌ها, کانفیگ خام) برای نمایش وضعیت */
+    @Volatile var lastStat = Triple(0, 0, 0)
+
     private data class Src(val name: String, val urls: List<String>)
 
     private val BUILTIN = listOf(
@@ -66,7 +69,11 @@ object ConfigSources {
             srcs.map { s ->
                 async {
                     var res: List<ProxyNode> = emptyList()
-                    for (u in s.urls) {
+                    val urls = s.urls.flatMap { u ->
+                        if (u.startsWith("https://cdn.jsdelivr.net/")) listOf(u, u.replace("//cdn.", "//fastly."), u.replace("//cdn.", "//gcore."))
+                        else listOf(u)
+                    }
+                    for (u in urls) {
                         val t = get(u) ?: continue
                         res = ProxyParser.parseList(t)
                         if (res.isNotEmpty()) break
@@ -75,6 +82,7 @@ object ConfigSources {
                 }
             }.map { it.await() }
         }
+        lastStat = Triple(all.count { it.isNotEmpty() }, all.size, all.sumOf { it.size })
         val seen = HashSet<String>()
         val merged = all.flatten().filter { seen.add(it.key) }
         // مخلوط: از هر پروتکل به نوبت (تصادفی تا هر بار فرق کنه)

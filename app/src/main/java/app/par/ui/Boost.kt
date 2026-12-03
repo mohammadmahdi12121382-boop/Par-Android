@@ -199,7 +199,7 @@ fun BoostTab(mem: Mem, onChanged: () -> Unit) {
 
         Pop(4) {
             Row(
-                Modifier.fillMaxWidth().clip(CircleShape).background(pal.card)
+                Modifier.fillMaxWidth().frosted(CircleShape, 8.dp)
                     .clickable { ctx.openSafely(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically

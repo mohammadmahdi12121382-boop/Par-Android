@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +71,7 @@ import app.par.engine.ProxyNode
 import app.par.engine.ProxyResult
 import app.par.engine.ProxyStore
 import app.par.engine.ProxyTester
+import app.par.engine.resolved
 import app.par.engine.XrayRunner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -94,6 +96,7 @@ fun BypassTab() {
     var saved by remember { mutableStateOf(ProxyStore.sorted(ProxyStore.load(ctx, carrier))) }
     var ytMs by remember { mutableIntStateOf(-3) }
     var starting by remember { mutableStateOf(false) }
+    var stat by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<ProxyNode?>(null) }
     var crash by remember { mutableStateOf(CrashLog.report(ctx)) }
     val ready = remember { XrayRunner.available(ctx) }
@@ -102,8 +105,9 @@ fun BypassTab() {
     fun connect(n: ProxyNode) {
         ytMs = -3
         starting = true
-        ParProxyService.start(ctx, n.name, n.outbound.toString())
         scope.launch {
+            val rn = withContext(Dispatchers.IO) { n.resolved() }
+            ParProxyService.start(ctx, n.name, rn.outbound.toString())
             delay(2500)
             if (ParProxyService.active.value != null) {
                 ytMs = withContext(Dispatchers.IO) { ProxyTester.probe(ParProxyService.PORT) }
@@ -148,16 +152,24 @@ fun BypassTab() {
             } else nodes = saved.map { it.node }
             if (nodes.isEmpty()) {
                 phase = 0
+                val st = ConfigSources.lastStat
+                stat = tr(fa, "منبعی در دسترس نبود (${num(fa, st.first)}/${num(fa, st.second)}) — اینترنت یا فیلترینگ GitHub", "No source reachable (${st.first}/${st.second}) — internet or GitHub blocked")
                 Toast.makeText(ctx, tr(fa, "کانفیگی پیدا نشد", "No configs found"), Toast.LENGTH_LONG).show()
                 return@launch
             }
             rows.addAll(nodes.map { ProxyResult(it, -2) })
             phase = 2
-            val res = ProxyTester.testAll(ctx, nodes) { r ->
+            val slow = c == Carrier.TCI || c == Carrier.OTHER
+            val res = ProxyTester.testAll(ctx, nodes, batch = if (slow) 10 else 24, timeoutMs = if (slow) 8000 else 5000) { r ->
                 val i = rows.indexOfFirst { it.node.key == r.node.key }
                 if (i >= 0) rows[i] = r
             }
             saved = ProxyStore.merge(ctx, c, res, keepOld = fetch)
+            val okN = res.count { it.ms >= 0 }
+            val st = ConfigSources.lastStat
+            stat = if (fetch) tr(fa, "از ${num(fa, nodes.size)} کانفیگ، ${num(fa, okN)} تا یوتیوب رو باز کرد (منبع: ${num(fa, st.first)}/${num(fa, st.second)})",
+                "$okN of ${nodes.size} configs opened YouTube (sources ${st.first}/${st.second})")
+            else tr(fa, "${num(fa, okN)} از ${num(fa, nodes.size)} هنوز کار می‌کنه", "$okN of ${nodes.size} still work")
             val top = ProxyStore.sorted(res).filter { it.ms >= 0 }.take(8)
             if (top.isNotEmpty()) {
                 phase = 3
@@ -219,7 +231,7 @@ fun BypassTab() {
         }
 
         // یک خط وضعیت
-        Box(Modifier.height(26.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.heightIn(min = 26.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
             T(
                 when {
                     phase == 1 -> "…"
@@ -229,6 +241,7 @@ fun BypassTab() {
                     active != null && ytMs == -1 -> "YouTube ✕"
                     active != null -> "…"
                     failed -> "✕"
+                    stat.isNotEmpty() -> stat
                     best != null -> tr(fa, "برای وصل شدن لمس کن", "Tap to connect")
                     else -> tr(fa, "برای پیدا کردن کانفیگ لمس کن", "Tap to find a config")
                 },
@@ -240,7 +253,7 @@ fun BypassTab() {
 
         // اپراتور
         Pop(1) {
-            Row(Modifier.fillMaxWidth().clip(CircleShape).background(pal.card).padding(4.dp)) {
+            Row(Modifier.fillMaxWidth().frosted(CircleShape, 8.dp).padding(4.dp)) {
                 Carrier.values().forEach { c ->
                     val sel = c == carrier
                     val bgA by animateFloatAsState(if (sel) 1f else 0f, tween(250), label = "cs")
@@ -284,7 +297,7 @@ fun BypassTab() {
                     FillPill(
                         label = r.node.proto.uppercase() + "  " + r.node.name.take(16),
                         value = when {
-                            r.ms >= 0 && r.mbps > 0 -> num(fa, r.mbps, 1) + " Mbps"
+                            r.ms >= 0 && r.mbps > 0 -> num(fa, r.mbps / 8, 1) + " MB/s"
                             r.ms >= 0 -> num(fa, r.ms) + " ms"
                             r.ms == -2 -> "…"
                             else -> "✕"

@@ -101,6 +101,9 @@ object NetTest {
         var smooth = 0.0
         var bytesAt1s = -1L
         var peak = 0.0
+        val bins = ArrayList<Double>()
+        var binT = t0
+        var binB = 0L
         while (workers.any { it.isActive }) {
             delay(200)
             val now = System.nanoTime()
@@ -110,12 +113,17 @@ object NetTest {
             if (smooth > peak) peak = smooth
             lastBytes = b; lastT = now
             if (bytesAt1s < 0 && now - t0 > 1_000_000_000L) bytesAt1s = b
+            if (now - binT >= 1_000_000_000L) {
+                if (binT > t0) bins.add((b - binB) * 8.0 / ((now - binT) / 1e9) / 1e6)
+                binT = now; binB = b
+            }
             onProgress(smooth)
         }
         val end = System.nanoTime()
         val bytes = total.get()
         if (bytes <= 0) return@coroutineScope -1.0
-        // میانگین بعد از ثانیه‌ی اول (شروع آهسته‌ی TCP رو حساب نمی‌کنیم)
+        // میانه‌ی سرعت هر ثانیه (انفجارهای کوتاه مودم و بافر رو حساب نمی‌کنه)
+        if (bins.size >= 3) return@coroutineScope bins.sorted()[bins.size / 2]
         val sec = (end - t0) / 1e9
         if (bytesAt1s >= 0 && sec > 2.0) (bytes - bytesAt1s) * 8.0 / (sec - 1.0) / 1e6
         else bytes * 8.0 / sec / 1e6

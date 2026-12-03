@@ -224,7 +224,7 @@ private fun StatTile(icon: ImageVector, caption: String, value: String, frac: Fl
 private fun Chip(icon: ImageVector, text: String, modifier: Modifier) {
     val pal = LocalPal.current
     Row(
-        modifier.clip(CircleShape).background(pal.card).padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.frosted(CircleShape, 8.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
     ) {
         Icon(icon, null, tint = Orange, modifier = Modifier.size(16.dp))

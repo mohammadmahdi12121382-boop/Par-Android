@@ -102,7 +102,7 @@ private fun SpeedCard() {
     }
 
     val dark = Color(0xFF1B1C21)
-    Tile(Modifier.fillMaxWidth(), RoundedCornerShape(38.dp), color = if (pal.night > 0.5f) pal.card else dark, pad = 20) {
+    Tile(Modifier.fillMaxWidth(), RoundedCornerShape(38.dp), brush = Brush.verticalGradient(listOf(Color(0xFF30313A), Color(0xFF16171B))), pad = 20) {
         Column {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
@@ -114,13 +114,13 @@ private fun SpeedCard() {
                     Spacer(Modifier.height(6.dp))
                     T(
                         when {
-                            phase == 3 || speed > 0 -> num(fa, shown.toDouble(), 1)
+                            phase == 3 || speed > 0 -> num(fa, shown / 8.0, 1)
                             phase == 1 || phase == 2 -> "…"
                             else -> "—"
                         },
                         64.sp, FontWeight.Light, Color.White
                     )
-                    T("Mbps", 13.sp, FontWeight.Medium, Color(0xFF9A9AA4))
+                    T(tr(fa, "مگابایت بر ثانیه", "MB/s") + (if (speed > 0) "  •  " + num(fa, shown.toDouble(), 1) + " Mbps" else ""), 13.sp, FontWeight.Medium, Color(0xFF9A9AA4))
                 }
                 RoundBtn(Icons.Rounded.PlayArrow, size = 64, enabled = phase != 1 && phase != 2) { start() }
             }

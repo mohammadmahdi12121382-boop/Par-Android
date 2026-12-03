@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -78,23 +80,47 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(28.dp)): Modifier = this
         shape
     )
 
-/** کاشی گرد با رنگ تم */
+/** شیشه‌ی مات برجسته: گرادیان نیمه‌شفاف + لبه‌ی روشن + سایه‌ی نرم */
+@Composable
+fun Modifier.frosted(shape: Shape = RoundedCornerShape(28.dp), elevation: Dp = 14.dp): Modifier {
+    val n = LocalPal.current.night
+    val top = lerp(Color.White.copy(alpha = 0.82f), Color.White.copy(alpha = 0.18f), n)
+    val bot = lerp(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.05f), n)
+    val b1 = lerp(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.50f), n)
+    val b2 = lerp(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.05f), n)
+    val sh = lerp(Color(0x66784A1E), Color(0xCC000000), n)
+    return this
+        .shadow(elevation, shape, ambientColor = sh, spotColor = sh)
+        .clip(shape)
+        .background(Brush.verticalGradient(listOf(top, bot)))
+        .border(1.2.dp, Brush.linearGradient(listOf(b1, b2, b1.copy(alpha = b1.alpha * 0.5f))), shape)
+}
+
+/** کاشی گرد: پیش‌فرض شیشه‌ای؛ با brush نارنجیِ براق؛ با color یه رنگ ساده */
 @Composable
 fun Tile(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(28.dp),
-    color: Color = LocalPal.current.card,
+    color: Color = Color.Unspecified,
     brush: Brush? = null,
     pad: Int = 18,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(
-        modifier
+    val m = when {
+        brush != null -> modifier
+            .shadow(20.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x99FF5A00))
             .clip(shape)
-            .then(if (brush != null) Modifier.background(brush) else Modifier.background(color))
-            .padding(pad.dp),
-        content = content
-    )
+            .background(brush)
+            .drawBehind {
+                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.Transparent), endY = size.height * 0.5f))
+            }
+            .border(1.2.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.7f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.35f))), shape)
+        color != Color.Unspecified -> modifier
+            .shadow(10.dp, shape).clip(shape).background(color)
+            .border(1.dp, Color.White.copy(alpha = 0.2f), shape)
+        else -> modifier.frosted(shape, 14.dp)
+    }
+    Box(m.padding(pad.dp), content = content)
 }
 
 val OrangeBrush get() = Brush.linearGradient(listOf(Orange, OrangeDeep))
@@ -129,8 +155,13 @@ fun RoundBtn(
             .size(size.dp)
             .scale(sc)
             .graphicsLayer { alpha = a }
+            .shadow(8.dp, CircleShape, ambientColor = bg.copy(alpha = 0.5f), spotColor = bg.copy(alpha = 0.7f))
             .clip(CircleShape)
             .background(bg)
+            .drawBehind {
+                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent), endY = size.height * 0.55f))
+            }
+            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, null, tint = tint, modifier = Modifier.size((size * 0.46f).dp)) }
@@ -189,7 +220,7 @@ fun LangSwitch(fa: Boolean, onChange: (Boolean) -> Unit) {
     val t by animateFloatAsState(if (fa) 0f else 1f, spring(dampingRatio = 0.7f, stiffness = 300f), label = "lang")
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
-            Modifier.width(72.dp).height(36.dp).clip(CircleShape).background(pal.card)
+            Modifier.width(72.dp).height(36.dp).frosted(CircleShape, 8.dp)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!fa) }
         ) {
             Box(Modifier.offset(x = 3.dp + 33.dp * t, y = 3.dp).size(width = 33.dp, height = 30.dp).clip(CircleShape).background(OrangeBrush))
@@ -220,8 +251,7 @@ fun BottomNav(icons: List<ImageVector>, labels: List<String>, selected: Int, onS
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
             modifier.fillMaxWidth().height(68.dp)
-                .shadow(18.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
-                .clip(CircleShape).background(pal.card)
+                .frosted(CircleShape, 18.dp)
         ) {
             icons.forEachIndexed { i, ic ->
                 val sel = i == selected
@@ -237,6 +267,7 @@ fun BottomNav(icons: List<ImageVector>, labels: List<String>, selected: Int, onS
                         Modifier.fillMaxSize().padding(horizontal = 7.dp, vertical = 8.dp)
                             .graphicsLayer { alpha = pill; scaleX = 0.6f + 0.4f * pillRaw; scaleY = 0.6f + 0.4f * pillRaw }
                             .clip(CircleShape).background(OrangeBrush)
+                            .drawBehind { drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.3f), Color.Transparent), endY = size.height * 0.55f)) }
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(ic, null, tint = lerp(pal.sub, Color.White, pill), modifier = Modifier.size(26.dp))

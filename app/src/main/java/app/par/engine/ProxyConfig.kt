@@ -274,3 +274,49 @@ object XrayConfig {
             .toString()
     }
 }
+
+
+/** مودم‌ها (مخابرات و...) گاهی DNS رو دستکاری می‌کنن؛ آدرس سرور رو خودمون از DNS عمومی می‌گیریم. */
+object HostResolver {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val IPV4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+
+    fun isIp(h: String) = IPV4.matches(h) || h.contains(':')
+
+    fun resolve(host: String): String? {
+        cache[host]?.let { return it }
+        for (srv in listOf("1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222")) {
+            val ip = DnsBench.resolveA(srv, host, 1500) ?: continue
+            if (ip.startsWith("10.") || ip.startsWith("127.") || ip == "0.0.0.0") continue
+            cache[host] = ip
+            return ip
+        }
+        return null
+    }
+}
+
+/** همون کانفیگ ولی آدرس سرور به IP تبدیل شده (SNI و Host سر جاشون می‌مونن). اگه نشد، همون خودش. */
+fun ProxyNode.resolved(): ProxyNode {
+    return try {
+        val o = JSONObject(outbound.toString())
+        val st = o.getJSONObject("settings")
+        val holder = (st.optJSONArray("vnext") ?: st.getJSONArray("servers")).getJSONObject(0)
+        val host = holder.getString("address")
+        if (HostResolver.isIp(host)) return this
+        val ip = HostResolver.resolve(host) ?: return this
+        holder.put("address", ip)
+        val ss = o.optJSONObject("streamSettings")
+        if (ss != null) {
+            ss.optJSONObject("tlsSettings")?.let { if (it.optString("serverName").isBlank()) it.put("serverName", host) }
+            ss.optJSONObject("realitySettings")?.let { if (it.optString("serverName").isBlank()) it.put("serverName", host) }
+            ss.optJSONObject("wsSettings")?.let {
+                val h = it.optJSONObject("headers") ?: JSONObject().also { n -> it.put("headers", n) }
+                if (h.optString("Host").isBlank()) h.put("Host", host)
+            }
+            ss.optJSONObject("httpupgradeSettings")?.let { if (it.optString("host").isBlank()) it.put("host", host) }
+        }
+        copy(outbound = o)
+    } catch (e: Exception) {
+        this
+    }
+}

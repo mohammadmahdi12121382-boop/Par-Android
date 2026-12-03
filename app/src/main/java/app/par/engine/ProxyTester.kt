@@ -17,15 +17,16 @@ data class ProxyResult(val node: ProxyNode, val ms: Int, val mbps: Double = -1.0
 /** تست اینکه هر کانفیگ چقدر سریع یوتیوب رو روی همین اینترنت باز می‌کنه. */
 object ProxyTester {
     const val BASE_PORT = 21000
-    private const val BATCH = 24
 
     suspend fun testAll(
-        ctx: Context, nodes: List<ProxyNode>, onResult: (ProxyResult) -> Unit
+        ctx: Context, nodes: List<ProxyNode>, batch: Int = 24, timeoutMs: Int = 5000, onResult: (ProxyResult) -> Unit
     ): List<ProxyResult> = withContext(Dispatchers.IO) {
         val results = ArrayList<ProxyResult>()
-        for (chunk in nodes.chunked(BATCH)) {
+        for (chunk in nodes.chunked(batch)) {
             val runner = XrayRunner(ctx, "test")
-            val ok = runner.start(XrayConfig.test(chunk, BASE_PORT), BASE_PORT)
+            // آدرس سرورها رو خودمون از DNS عمومی می‌گیریم (مودم ممکنه DNS رو خراب کرده باشه)
+            val resolved = coroutineScope { chunk.map { n -> async { n.resolved() } }.awaitAll() }
+            val ok = runner.start(XrayConfig.test(resolved, BASE_PORT), BASE_PORT)
             if (!ok) {
                 runner.stop()
                 chunk.forEach { val r = ProxyResult(it, -1); results.add(r); onResult(r) }
@@ -35,7 +36,7 @@ object ProxyTester {
                 coroutineScope {
                     chunk.mapIndexed { i, n ->
                         async {
-                            val r = ProxyResult(n, probe(BASE_PORT + i))
+                            val r = ProxyResult(n, probe(BASE_PORT + i, timeoutMs))
                             synchronized(results) { results.add(r) }
                             onResult(r)
                         }
@@ -56,7 +57,8 @@ object ProxyTester {
             val out = ArrayList<ProxyResult>()
             if (top.isEmpty()) return@withContext out
             val runner = XrayRunner(ctx, "speed")
-            if (!runner.start(XrayConfig.test(top.map { it.node }, BASE_PORT + 100), BASE_PORT + 100)) {
+            val resolved = coroutineScope { top.map { r -> async { r.node.resolved() } }.awaitAll() }
+            if (!runner.start(XrayConfig.test(resolved, BASE_PORT + 100), BASE_PORT + 100)) {
                 runner.stop()
                 return@withContext top
             }
@@ -103,17 +105,17 @@ object ProxyTester {
     }
 
     /** زمان کل (میلی‌ثانیه) = باز کردن یوتیوب + دانلود یه تصویر از ytimg. -1 = نشد. */
-    fun probe(port: Int): Int {
+    fun probe(port: Int, timeoutMs: Int = 5000): Int {
         val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
         return try {
             val t0 = System.nanoTime()
             val c1 = URL("https://www.youtube.com/generate_204").openConnection(proxy) as HttpURLConnection
-            c1.connectTimeout = 5000; c1.readTimeout = 5000; c1.useCaches = false
+            c1.connectTimeout = timeoutMs; c1.readTimeout = timeoutMs; c1.useCaches = false
             val code = c1.responseCode
             c1.disconnect()
             if (code != 204 && code != 200) return -1
             val c2 = URL("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg").openConnection(proxy) as HttpURLConnection
-            c2.connectTimeout = 5000; c2.readTimeout = 5000; c2.useCaches = false
+            c2.connectTimeout = timeoutMs; c2.readTimeout = timeoutMs; c2.useCaches = false
             var n = 0
             c2.inputStream.use { i ->
                 val buf = ByteArray(8192)

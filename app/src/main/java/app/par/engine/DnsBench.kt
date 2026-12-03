@@ -143,7 +143,7 @@ object DnsBench {
     }
 
     /** اولین رکورد A توی جواب */
-    private fun firstA(b: ByteArray, len: Int): String? {
+    internal fun firstA(b: ByteArray, len: Int): String? {
         try {
             var i = 12
             while (i < len && b[i].toInt() != 0) i += (b[i].toInt() and 0xFF) + 1
@@ -183,5 +183,32 @@ object DnsBench {
         }
         t.sort()
         if (t.isEmpty()) -1 else t[t.size / 2]
+    }
+
+    /** آدرس A یک دامنه از طریق یک DNS مشخص (مثلاً 1.1.1.1)، یا null. */
+    fun resolveA(server: String, domain: String, timeoutMs: Int = 1500): String? {
+        return try {
+            val id = Random.nextInt(0xFFFF)
+            val q = ByteArrayOutputStream()
+            q.write(id shr 8); q.write(id and 0xFF)
+            q.write(0x01); q.write(0x00)
+            q.write(0); q.write(1)
+            repeat(6) { q.write(0) }
+            for (label in domain.split('.')) { q.write(label.length); q.write(label.toByteArray()) }
+            q.write(0); q.write(0); q.write(1); q.write(0); q.write(1)
+            val bytes = q.toByteArray()
+            DatagramSocket().use { sock ->
+                sock.soTimeout = timeoutMs
+                sock.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(server), 53))
+                val buf = ByteArray(1500)
+                val r = DatagramPacket(buf, buf.size)
+                sock.receive(r)
+                val rid = ((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF)
+                if (rid != id || (buf[3].toInt() and 0x0F) != 0) return null
+                firstA(buf, r.length)
+            }
+        } catch (e: Exception) {
+            null
+        }
     }
 }
