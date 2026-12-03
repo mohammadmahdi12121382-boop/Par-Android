@@ -159,7 +159,7 @@ fun RoundBtn(
             .clip(CircleShape)
             .background(bg)
             .drawBehind {
-                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent), endY = size.height * 0.55f))
+                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent), endY = this.size.height * 0.55f))
             }
             .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
