@@ -53,17 +53,29 @@ object ProxyTester {
         results
     }
 
-    /** کشور واقعی خروجی (از دید یک سایت بیرونی)؛ خالی = نشد. */
+    /** کشور واقعی خروجی (از دید یک سایت بیرونی)؛ خالی = نشد.
+     *  ورکر کلودفلر نمی‌تونه به سایت‌های پشت کلودفلر وصل بشه، پس چند منبع از شبکه‌های مختلف امتحان می‌کنیم. */
     fun country(port: Int): String {
         val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
-        for ((u, key) in listOf("https://api.country.is/" to "country", "https://ipwho.is/" to "country_code")) {
+        val urls = listOf(
+            "http://ip-api.com/line/?fields=countryCode",
+            "https://ipinfo.io/country",
+            "https://api.country.is/",
+            "https://ipwho.is/",
+            "https://ifconfig.co/country-iso"
+        )
+        for (u in urls) {
             try {
                 val c = URL(u).openConnection(proxy) as HttpURLConnection
-                c.connectTimeout = 4000; c.readTimeout = 4000; c.useCaches = false
-                val t = c.inputStream.bufferedReader().readText()
+                c.connectTimeout = 3000; c.readTimeout = 3000; c.useCaches = false
+                c.setRequestProperty("User-Agent", "curl/8.0")
+                val t = c.inputStream.bufferedReader().readText().trim()
                 c.disconnect()
-                val v = org.json.JSONObject(t).optString(key)
-                if (v.length == 2) return v.uppercase()
+                val v = if (t.startsWith("{")) {
+                    val j = org.json.JSONObject(t)
+                    j.optString("country").ifEmpty { j.optString("country_code") }
+                } else t
+                if (v.length == 2 && v.all { it.isLetter() }) return v.uppercase()
             } catch (e: Exception) { }
         }
         return ""

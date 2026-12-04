@@ -353,7 +353,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
                                 ) {
                                     Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            T((if (r.flag.isNotEmpty()) r.flag + "  " else "") + r.node.name.substringAfter("· ", "").ifEmpty { tr(fa, "دامنه", "Domain") }.take(15), 11.sp, FontWeight.Medium, pal.sub, Modifier.weight(1f))
+                                            T((if (r.ms >= 0) (r.flag.ifEmpty { "\uD83C\uDF10" }) + "  " else "") + r.node.name.substringAfter("· ", "").ifEmpty { tr(fa, "دامنه", "Domain") }.take(15), 11.sp, FontWeight.Medium, pal.sub, Modifier.weight(1f))
                                             if (isActive) Icon(Icons.Rounded.Check, null, tint = Good, modifier = Modifier.size(16.dp))
                                         }
                                         Spacer(Modifier.height(4.dp))
@@ -379,7 +379,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
             shown.forEachIndexed { i, r ->
                 Pop(3 + minOf(i, 8)) {
                     FillPill(
-                        label = (if (r.flag.isNotEmpty()) r.flag + "  " else "") + r.node.proto.uppercase() + "  " + r.node.name.take(16),
+                        label = (if (r.ms >= 0) (r.flag.ifEmpty { "\uD83C\uDF10" }) + "  " else "") + r.node.proto.uppercase() + "  " + r.node.name.take(16),
                         value = when {
                             r.ms >= 0 && r.mbps > 0 -> num(fa, r.mbps / 8, 1) + " MB/s"
                             r.ms >= 0 -> num(fa, r.ms) + " ms"
