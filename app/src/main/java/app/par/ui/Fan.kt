@@ -40,7 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -64,6 +70,9 @@ fun FanCard(busy: Boolean, onNodes: (List<ProxyNode>) -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     var deployed by remember { mutableStateOf(FanMirza.saved(ctx)) }
     var err by remember { mutableStateOf("") }
+    val prefs = remember { ctx.getSharedPreferences("par", android.content.Context.MODE_PRIVATE) }
+    var stable by remember { mutableStateOf(prefs.getBoolean("fan_stable", false)) }
+    fun cands(d: FanMirza.Deployed) = if (stable) FanMirza.stableCandidates(ctx, d) else FanMirza.candidates(d)
     val working = step in 1..4
 
     Tile(Modifier.fillMaxWidth(), RoundedCornerShape(32.dp), pad = 16) {
@@ -88,11 +97,20 @@ fun FanCard(busy: Boolean, onNodes: (List<ProxyNode>) -> Unit) {
             AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column {
                     Spacer(Modifier.height(10.dp))
-                    InfoRow(
-                        "", tr(fa,
-                            "یه Worker شخصی روی حساب Cloudflare خودت ساخته می‌شه و بعد میرزا بهترین آدرس Cloudflare رو برای اینترنت همین گوشی پیدا می‌کنه. ایمیل و «Global API Key» رو بنویس (Cloudflare ← My Profile ← API Tokens ← Global API Key). اگه توکن API داری، ایمیل رو خالی بذار. کلید فقط همین یه بار برای ساخت استفاده می‌شه و ذخیره نمی‌شه. حساب رایگان روزی ۱۰۰ هزار درخواست می‌ده و Cloudflare ممکنه استفاده‌ی پروکسی از Workers رو خلاف قوانینش بدونه؛ مسئولیتش با خودته.",
-                            "Creates a personal Worker on your own Cloudflare account, then Mirza finds the best Cloudflare address for this phone's internet. Enter your email and Global API Key (Cloudflare → My Profile → API Tokens → Global API Key). With an API token, leave the email empty. The key is used only once to build and is not stored. A free account allows 100k requests/day, and Cloudflare may consider proxy use of Workers against its terms; that's on you.")
-                    )
+                    InfoRow("", "", rich = { FanHelp(fa) })
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth().clip(CircleShape).background(pal.card2).padding(4.dp)) {
+                        listOf(false to tr(fa, "سریع", "Fast"), true to tr(fa, "IP ثابت", "Fixed IP")).forEach { (v, label) ->
+                            val sel = stable == v
+                            Box(
+                                Modifier.weight(1f).clip(CircleShape).background(if (sel) Orange else androidx.compose.ui.graphics.Color.Transparent)
+                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                        stable = v; prefs.edit().putBoolean("fan_stable", v).apply()
+                                    }.padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) { T(label, 13.sp, FontWeight.SemiBold, if (sel) androidx.compose.ui.graphics.Color.White else pal.sub) }
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     if (deployed == null || working) {
                         Field(email, { email = it }, tr(fa, "ایمیل Cloudflare", "Cloudflare email"), false, KeyboardType.Email)
@@ -123,7 +141,7 @@ fun FanCard(busy: Boolean, onNodes: (List<ProxyNode>) -> Unit) {
                                         step = 0
                                         open = false
                                         Toast.makeText(ctx, tr(fa, "ساخته شد؛ در حال پیدا کردن بهترین آدرس…", "Created; finding the best address…"), Toast.LENGTH_LONG).show()
-                                        onNodes(FanMirza.candidates(d))
+                                        onNodes(cands(d))
                                     } catch (e: Exception) {
                                         step = 0
                                         err = (e.message ?: "error").take(120)
@@ -137,7 +155,7 @@ fun FanCard(busy: Boolean, onNodes: (List<ProxyNode>) -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 T(d.host, 12.sp, FontWeight.Medium, pal.sub)
                             }
-                            RoundBtn(Icons.Rounded.Search, size = 48, enabled = !busy) { onNodes(FanMirza.candidates(d)); open = false }
+                            RoundBtn(Icons.Rounded.Search, size = 48, enabled = !busy) { onNodes(cands(d)); open = false }
                             Spacer(Modifier.width(8.dp))
                             RoundBtn(Icons.Rounded.Delete, size = 48, bg = Bad, enabled = !busy) {
                                 FanMirza.forget(ctx); deployed = null
@@ -167,4 +185,34 @@ private fun Field(value: String, onChange: (String) -> Unit, hint: String, passw
             modifier = Modifier.fillMaxWidth()
         )
     }
+}
+
+
+/** راهنمای فن میرزا: فقط همین چند خط، با لینک‌های قابل لمس */
+@Composable
+private fun FanHelp(fa: Boolean) {
+    val pal = LocalPal.current
+    val link = TextLinkStyles(SpanStyle(color = Orange, textDecoration = TextDecoration.Underline, fontWeight = FontWeight.SemiBold))
+    val tokens = "https://dash.cloudflare.com/profile/api-tokens"
+    val signup = "https://dash.cloudflare.com/sign-up"
+    val text = buildAnnotatedString {
+        if (fa) {
+            append("لینک صفحه‌ی کلید API این است: ")
+            withLink(LinkAnnotation.Url(tokens, link)) { append(tokens) }
+            append("\nوارد حساب Cloudflare خودت شو. اگر حساب نداری، از ")
+            withLink(LinkAnnotation.Url(signup, link)) { append(signup) }
+            append(" یکی رایگان بساز.")
+            append("\nدر همان صفحه، بخش API Keys را پیدا کن و جلوی Global API Key روی View بزن.")
+            append("\nکلید را کپی کن. توی کارت «فن میرزا»، ایمیل حسابت را در کادر اول و کلید را در کادر دوم بنویس.")
+        } else {
+            append("The API key page: ")
+            withLink(LinkAnnotation.Url(tokens, link)) { append(tokens) }
+            append("\nSign in to your Cloudflare account. No account? Create a free one at ")
+            withLink(LinkAnnotation.Url(signup, link)) { append(signup) }
+            append(".")
+            append("\nOn that page, find the API Keys section and tap View next to Global API Key.")
+            append("\nCopy the key. In the Mirza Fan card, type your account email in the first box and the key in the second.")
+        }
+    }
+    androidx.compose.material3.Text(text, color = pal.sub, style = TextStyle(fontSize = 12.sp, lineHeight = 20.sp))
 }

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -235,7 +236,7 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
 
         // دکمه‌ی بزرگ اتصال
         Pop(0) {
-            ConnectOrb(orbState) {
+            val tap: () -> Unit = {
                 when {
                     orbState == 2 -> { ParProxyService.stop(ctx); Toast.makeText(ctx, tr(fa, "قطع شد", "Disconnected"), Toast.LENGTH_SHORT).show() }
                     orbState == 1 -> {}
@@ -243,6 +244,18 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
                     fan -> {}
                     else -> run(true)
                 }
+            }
+            if (fan) {
+                Tile(
+                    Modifier.fillMaxWidth(), RoundedCornerShape(40.dp),
+                    brush = Brush.verticalGradient(listOf(Color(0xFF3A1416), Color(0xFF15161A))), pad = 4
+                ) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        ConnectOrb(orbState, FanRed, FanRedDeep, Color(0xFFFF9A8F)) { tap() }
+                    }
+                }
+            } else {
+                ConnectOrb(orbState) { tap() }
             }
         }
 
@@ -307,6 +320,41 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
         val shown: List<ProxyResult> =
             if (busy && rows.isNotEmpty()) ProxyStore.sorted(rows.toList()).filter { it.ms != -1 }.take(12)
             else saved.take(15)
+        if (fan) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                shown.chunked(2).forEachIndexed { ri, pair ->
+                    Pop(3 + minOf(ri, 8)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { r ->
+                                val isActive = active == r.node.name
+                                Tile(
+                                    Modifier.weight(1f).clickable { if (r.ms >= 0 && !busy) connectOrAsk(r.node) },
+                                    RoundedCornerShape(22.dp), pad = 12
+                                ) {
+                                    Column {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            T(r.node.name.substringAfter("· ", "").ifEmpty { tr(fa, "دامنه", "Domain") }.take(15), 11.sp, FontWeight.Medium, pal.sub, Modifier.weight(1f))
+                                            if (isActive) Icon(Icons.Rounded.Check, null, tint = Good, modifier = Modifier.size(16.dp))
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        T(
+                                            when {
+                                                r.ms >= 0 && r.mbps > 0 -> num(fa, r.mbps / 8, 1) + " MB/s"
+                                                r.ms >= 0 -> num(fa, r.ms) + " ms"
+                                                r.ms == -2 -> "…"
+                                                else -> "✕"
+                                            },
+                                            17.sp, FontWeight.Bold, FanRed
+                                        )
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        } else
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             shown.forEachIndexed { i, r ->
                 Pop(3 + minOf(i, 8)) {
@@ -333,7 +381,7 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
 
 /** دکمه‌ی اتصال: بی‌حال → ستاره‌ی چرخان با نقطه‌های شناور → دایره‌ی نارنجی با موج مایع */
 @Composable
-private fun ConnectOrb(state: Int, onClick: () -> Unit) {
+private fun ConnectOrb(state: Int, accent: Color = Orange, accent2: Color = OrangeDeep, dots: Color = Color(0xFF1B1C21), onClick: () -> Unit) {
     val pal = LocalPal.current
     val inf = rememberInfiniteTransition(label = "orb")
     val t by inf.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "t")
@@ -354,7 +402,7 @@ private fun ConnectOrb(state: Int, onClick: () -> Unit) {
                     val r = 100.dp.toPx() + (i % 5) * 9.dp.toPx()
                     val a = t * (if (i % 2 == 0) 1 else -1) * (0.6f + (i % 3) * 0.35f) + i * 0.39f
                     val p = Offset(cx + cos(a) * r, cy + sin(a) * r)
-                    drawCircle(Color(0xFF1B1C21).copy(alpha = 0.35f + 0.4f * ((i % 4) / 4f)), (2 + i % 3).dp.toPx(), p)
+                    drawCircle(dots.copy(alpha = 0.35f + 0.4f * ((i % 4) / 4f)), (2 + i % 3).dp.toPx(), p)
                 }
             }
         }
@@ -362,7 +410,7 @@ private fun ConnectOrb(state: Int, onClick: () -> Unit) {
         if (on > 0.01f) {
             Canvas(Modifier.fillMaxSize()) {
                 drawCircle(
-                    Brush.radialGradient(listOf(Orange.copy(alpha = 0.35f * on * glow), Color.Transparent), center, size.width / 2),
+                    Brush.radialGradient(listOf(accent.copy(alpha = 0.35f * on * glow), Color.Transparent), center, size.width / 2),
                     size.width / 2
                 )
             }
@@ -371,7 +419,7 @@ private fun ConnectOrb(state: Int, onClick: () -> Unit) {
         Box(
             Modifier.size(170.dp).scale(0.94f + 0.06f * on)
                 .clip(CircleShape)
-                .background(if (on > 0.5f) Brush.verticalGradient(listOf(Orange, OrangeDeep)) else Brush.verticalGradient(listOf(pal.card, pal.card2)))
+                .background(if (on > 0.5f) Brush.verticalGradient(listOf(accent, accent2)) else Brush.verticalGradient(listOf(pal.card, pal.card2)))
         ) {
             // موج‌ها
             if (on > 0.01f) {
@@ -397,7 +445,7 @@ private fun ConnectOrb(state: Int, onClick: () -> Unit) {
             Crossfade(state, animationSpec = tween(450), label = "orbIcon", modifier = Modifier.fillMaxSize()) { st ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when (st) {
-                        0 -> Icon(Icons.Rounded.PowerSettingsNew, null, tint = Orange.copy(alpha = 0.9f), modifier = Modifier.size(64.dp))
+                        0 -> Icon(Icons.Rounded.PowerSettingsNew, null, tint = accent.copy(alpha = 0.9f), modifier = Modifier.size(64.dp))
                         1 -> Canvas(Modifier.size(54.dp).scale(1f)) {
                             val c = Offset(size.width / 2, size.height / 2)
                             val R = size.width / 2
@@ -434,10 +482,26 @@ fun BypassTab() {
         when (pg) {
             1 -> ConnectPage("", false) { page = 0 }
             2 -> ConnectPage("fan", true) { page = 0 }
-            else -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pop(0, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, tr(fa, "حالت سریع", "Fast mode")) { page = 1 } }
-                Pop(1, Modifier.weight(1f)) { AppIcon(Icons.Rounded.AutoAwesome, tr(fa, "فن میرزا", "Mirza Fan")) { page = 2 } }
-                Spacer(Modifier.weight(1f))
+            else -> Box(
+                Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(36.dp))
+            ) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(app.par.R.drawable.mirza_bg), null,
+                    Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter
+                )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color(0xCC000000))
+                    )
+                )
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Pop(0, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, tr(fa, "حالت سریع", "Fast mode")) { page = 1 } }
+                    Pop(1, Modifier.weight(1f)) { AppIcon(Icons.Rounded.AutoAwesome, tr(fa, "فن میرزا", "Mirza Fan")) { page = 2 } }
+                    Spacer(Modifier.weight(1f))
+                }
             }
         }
     }
@@ -456,6 +520,6 @@ private fun AppIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label
             Icon(icon, null, tint = Color.White, modifier = Modifier.size(38.dp))
         }
         Spacer(Modifier.height(8.dp))
-        T(label, 12.sp, FontWeight.SemiBold, align = TextAlign.Center)
+        T(label, 12.sp, FontWeight.SemiBold, Color.White, align = TextAlign.Center)
     }
 }

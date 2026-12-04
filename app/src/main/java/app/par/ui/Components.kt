@@ -156,7 +156,7 @@ fun Bar(frac: Float, modifier: Modifier = Modifier, h: Int = 8, color: Brush = O
 
 /** عنوان + علامت سؤال کوچک که با لمس توضیح کوتاه رو باز می‌کنه */
 @Composable
-fun InfoRow(title: String, info: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+fun InfoRow(title: String, info: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}, rich: (@Composable () -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     val pal = LocalPal.current
     Column(modifier.fillMaxWidth()) {
@@ -174,7 +174,7 @@ fun InfoRow(title: String, info: String, modifier: Modifier = Modifier, trailing
         }
         AnimatedVisibility(open, enter = expandVertically(spring(0.8f, 300f)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pal.card2).padding(12.dp)) {
-                T(info, 12.sp, FontWeight.Normal, pal.sub)
+                if (rich != null) rich() else T(info, 12.sp, FontWeight.Normal, pal.sub)
             }
         }
     }

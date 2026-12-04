@@ -144,4 +144,25 @@ object FanMirza {
         }
         return list
     }
+
+    /** «IP ثابت»: خود دامنه + آدرس‌هایی که قبلاً روی این گوشی جواب داده‌ان (با هر جستجو آدرس عوض نمی‌شه) */
+    fun stableCandidates(d: Deployed): List<ProxyNode> {
+        val ctxless = ArrayList<ProxyNode>()
+        ProxyParser.parse(link(d.host, d, "فن میرزا"))?.let { ctxless.add(it) }
+        return ctxless
+    }
+
+    fun stableCandidates(ctx: Context, d: Deployed): List<ProxyNode> {
+        val list = ArrayList(stableCandidates(d))
+        val seen = HashSet<String>()
+        for (c in Carrier.values()) {
+            for (r in ProxyStore.load(ctx, c, "fan")) {
+                val h = r.node.host
+                if (r.ms >= 0 && h != d.host && HostResolver.isIp(h) && seen.add(h)) {
+                    ProxyParser.parse(link(h, d, "فن میرزا · $h"))?.let { list.add(it) }
+                }
+            }
+        }
+        return list
+    }
 }
