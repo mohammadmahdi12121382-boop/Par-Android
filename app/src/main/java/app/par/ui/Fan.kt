@@ -58,7 +58,7 @@ fun FanCard(busy: Boolean, onNodes: (List<ProxyNode>) -> Unit) {
     val fa = LocalFa.current
     val pal = LocalPal.current
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(true) }
     var email by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
     var step by remember { mutableIntStateOf(0) }

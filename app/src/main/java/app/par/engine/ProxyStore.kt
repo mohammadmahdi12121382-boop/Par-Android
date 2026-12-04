@@ -42,10 +42,11 @@ enum class Carrier(val id: String, val fa: String, val en: String) {
 object ProxyStore {
     private const val KEEP = 30
 
-    private fun file(ctx: Context, c: Carrier) = File(ctx.filesDir, "saved_${c.id}.json")
+    private fun file(ctx: Context, c: Carrier, tag: String = "") =
+        File(ctx.filesDir, "saved_" + (if (tag.isEmpty()) "" else tag + "_") + c.id + ".json")
 
-    fun load(ctx: Context, c: Carrier): List<ProxyResult> = try {
-        val arr = JSONArray(file(ctx, c).readText())
+    fun load(ctx: Context, c: Carrier, tag: String = ""): List<ProxyResult> = try {
+        val arr = JSONArray(file(ctx, c, tag).readText())
         (0 until arr.length()).mapNotNull {
             val o = arr.getJSONObject(it)
             val n = ProxyParser.parse(o.getString("link")) ?: return@mapNotNull null
@@ -61,9 +62,9 @@ object ProxyStore {
     )
 
     /** نتیجه‌های تازه رو با ذخیره‌شده‌ها ادغام می‌کنه (فقط سالم‌ها) و بهترین‌ها رو نگه می‌داره. */
-    fun merge(ctx: Context, c: Carrier, fresh: List<ProxyResult>, keepOld: Boolean = true): List<ProxyResult> {
+    fun merge(ctx: Context, c: Carrier, fresh: List<ProxyResult>, keepOld: Boolean = true, tag: String = ""): List<ProxyResult> {
         val map = LinkedHashMap<String, ProxyResult>()
-        if (keepOld) load(ctx, c).forEach { map[it.node.key] = it }
+        if (keepOld) load(ctx, c, tag).forEach { map[it.node.key] = it }
         fresh.forEach { if (it.ms >= 0) map[it.node.key] = it else map.remove(it.node.key) }
         val out = sorted(map.values.toList()).take(KEEP)
         try {
@@ -71,7 +72,7 @@ object ProxyStore {
             out.forEach {
                 arr.put(JSONObject().put("link", it.node.link).put("ms", it.ms).put("mbps", it.mbps))
             }
-            file(ctx, c).writeText(arr.toString())
+            file(ctx, c, tag).writeText(arr.toString())
         } catch (e: Exception) { }
         return out
     }

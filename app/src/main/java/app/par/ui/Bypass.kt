@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.net.VpnService
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -20,6 +22,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -82,7 +88,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun BypassTab() {
+private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val fa = LocalFa.current
     val pal = LocalPal.current
@@ -93,7 +99,7 @@ fun BypassTab() {
     var carrier by remember { mutableStateOf(Carrier.byId(prefs.getString("carrier", null)) ?: Carrier.detect(ctx)) }
     var phase by remember { mutableIntStateOf(0) } // 0 آماده ، 1 دریافت ، 2 تأخیر ، 3 سرعت
     val rows = remember { mutableStateListOf<ProxyResult>() }
-    var saved by remember { mutableStateOf(ProxyStore.sorted(ProxyStore.load(ctx, carrier))) }
+    var saved by remember { mutableStateOf(ProxyStore.sorted(ProxyStore.load(ctx, carrier, tag))) }
     var ytMs by remember { mutableIntStateOf(-3) }
     var starting by remember { mutableStateOf(false) }
     var stat by remember { mutableStateOf("") }
@@ -135,7 +141,7 @@ fun BypassTab() {
         if (busy) return
         carrier = c
         prefs.edit().putString("carrier", c.id).apply()
-        saved = ProxyStore.sorted(ProxyStore.load(ctx, c))
+        saved = ProxyStore.sorted(ProxyStore.load(ctx, c, tag))
         rows.clear()
     }
 
@@ -166,7 +172,7 @@ fun BypassTab() {
                 val i = rows.indexOfFirst { it.node.key == r.node.key }
                 if (i >= 0) rows[i] = r
             }
-            saved = ProxyStore.merge(ctx, c, res, keepOld = keepOld)
+            saved = ProxyStore.merge(ctx, c, res, keepOld = keepOld, tag = tag)
             val okN = res.count { it.ms >= 0 }
             val st = ConfigSources.lastStat
             stat = if (fetch && custom == null) tr(fa, "از ${num(fa, nodes.size)} کانفیگ، ${num(fa, okN)} تا یوتیوب رو باز کرد (منبع: ${num(fa, st.first)}/${num(fa, st.second)})",
@@ -180,7 +186,7 @@ fun BypassTab() {
                     if (i >= 0) rows[i] = r
                 }
                 val all = res.map { r -> sp.firstOrNull { it.node.key == r.node.key } ?: r }
-                saved = ProxyStore.merge(ctx, c, all, keepOld = keepOld)
+                saved = ProxyStore.merge(ctx, c, all, keepOld = keepOld, tag = tag)
             }
             rows.clear()
             phase = 0
@@ -220,6 +226,13 @@ fun BypassTab() {
             return@Column
         }
 
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            RoundBtn(Icons.Rounded.ArrowBack, size = 44, bg = pal.card, tint = Orange) { onBack() }
+            Spacer(Modifier.width(12.dp))
+            T(if (fan) tr(fa, "فن میرزا", "Mirza Fan") else tr(fa, "حالت سریع", "Fast mode"), 18.sp, FontWeight.Bold)
+        }
+        if (fan) FanCard(busy) { nodes -> run(false, nodes) }
+
         // دکمه‌ی بزرگ اتصال
         Pop(0) {
             ConnectOrb(orbState) {
@@ -227,6 +240,7 @@ fun BypassTab() {
                     orbState == 2 -> { ParProxyService.stop(ctx); Toast.makeText(ctx, tr(fa, "قطع شد", "Disconnected"), Toast.LENGTH_SHORT).show() }
                     orbState == 1 -> {}
                     best != null -> connectOrAsk(best.node)
+                    fan -> {}
                     else -> run(true)
                 }
             }
@@ -275,7 +289,7 @@ fun BypassTab() {
 
         Pop(2) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
+                if (fan) Spacer(Modifier.weight(1f)) else Box(Modifier.weight(1f)) {
                     InfoRow(
                         "", tr(fa,
                             "میرزا کانفیگ‌های رایگان رو می‌گیره، روی اینترنت خودت با یوتیوب (تأخیر و سرعت دانلود) تست می‌کنه و بهترین‌ها رو برای هر اپراتور جدا نگه می‌داره. دکمه‌ی وسط به بهترین ذخیره‌شده وصل می‌شه. ⚠️ کانفیگ‌های رایگان عمومی ناشناسن و صاحبشون می‌تونه ترافیکت رو ببینه؛ برای بانک و حساب‌های حساس استفاده نکن.",
@@ -286,7 +300,7 @@ fun BypassTab() {
                     RoundBtn(Icons.Rounded.Refresh, size = 44, bg = pal.card, tint = Orange, enabled = !busy) { run(false) }
                     Spacer(Modifier.width(8.dp))
                 }
-                RoundBtn(Icons.Rounded.Search, size = 44, enabled = !busy) { run(true) }
+                if (!fan) RoundBtn(Icons.Rounded.Search, size = 44, enabled = !busy) { run(true) }
             }
         }
 
@@ -314,7 +328,6 @@ fun BypassTab() {
                 }
             }
         }
-        Pop(12) { FanCard(busy) { nodes -> run(false, nodes) } }
     }
 }
 
@@ -403,5 +416,46 @@ private fun ConnectOrb(state: Int, onClick: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+/** صفحه‌ی اصلی تحریم: مثل منوی گوشی، هر روش یه آیکون با اسم زیرش */
+@Composable
+fun BypassTab() {
+    val fa = LocalFa.current
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    BackHandler(enabled = page != 0) { page = 0 }
+    androidx.compose.animation.AnimatedContent(
+        targetState = page,
+        transitionSpec = { (androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(260), 0.94f)) togetherWith androidx.compose.animation.fadeOut(tween(120)) },
+        label = "bypassPage"
+    ) { pg ->
+        when (pg) {
+            1 -> ConnectPage("", false) { page = 0 }
+            2 -> ConnectPage("fan", true) { page = 0 }
+            else -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pop(0, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, tr(fa, "حالت سریع", "Fast mode")) { page = 1 } }
+                Pop(1, Modifier.weight(1f)) { AppIcon(Icons.Rounded.AutoAwesome, tr(fa, "فن میرزا", "Mirza Fan")) { page = 2 } }
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "ai")
+    Column(
+        Modifier.fillMaxWidth().scale(sc).clickable(interactionSource = src, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(76.dp).clip(RoundedCornerShape(26.dp)).background(OrangeBrush), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(38.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        T(label, 12.sp, FontWeight.SemiBold, align = TextAlign.Center)
     }
 }

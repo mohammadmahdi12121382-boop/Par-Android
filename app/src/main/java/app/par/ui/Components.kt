@@ -80,23 +80,15 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(28.dp)): Modifier = this
         shape
     )
 
-/** شیشه‌ی مات برجسته: گرادیان نیمه‌شفاف + لبه‌ی روشن + سایه‌ی نرم */
+/** سطح ساده‌ی نرم با رنگ تم (فقط منوی پایین یه سایه‌ی ملایم داره) */
 @Composable
-fun Modifier.frosted(shape: Shape = RoundedCornerShape(28.dp), elevation: Dp = 14.dp): Modifier {
-    val n = LocalPal.current.night
-    val top = lerp(Color.White.copy(alpha = 0.82f), Color.White.copy(alpha = 0.18f), n)
-    val bot = lerp(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.05f), n)
-    val b1 = lerp(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.50f), n)
-    val b2 = lerp(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.05f), n)
-    val sh = lerp(Color(0x66784A1E), Color(0xCC000000), n)
-    return this
-        .shadow(elevation, shape, ambientColor = sh, spotColor = sh)
-        .clip(shape)
-        .background(Brush.verticalGradient(listOf(top, bot)))
-        .border(1.2.dp, Brush.linearGradient(listOf(b1, b2, b1.copy(alpha = b1.alpha * 0.5f))), shape)
+fun Modifier.frosted(shape: Shape = RoundedCornerShape(28.dp), elevation: Dp = 0.dp): Modifier {
+    val pal = LocalPal.current
+    return (if (elevation >= 16.dp) this.shadow(elevation, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f)) else this)
+        .clip(shape).background(pal.card)
 }
 
-/** کاشی گرد: پیش‌فرض شیشه‌ای؛ با brush نارنجیِ براق؛ با color یه رنگ ساده */
+/** کاشی گرد: پیش‌فرض رنگ کارت تم؛ با brush گرادیان؛ با color یه رنگ ساده */
 @Composable
 fun Tile(
     modifier: Modifier = Modifier,
@@ -107,18 +99,9 @@ fun Tile(
     content: @Composable BoxScope.() -> Unit
 ) {
     val m = when {
-        brush != null -> modifier
-            .shadow(20.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x99FF5A00))
-            .clip(shape)
-            .background(brush)
-            .drawBehind {
-                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.Transparent), endY = size.height * 0.5f))
-            }
-            .border(1.2.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.7f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.35f))), shape)
-        color != Color.Unspecified -> modifier
-            .shadow(10.dp, shape).clip(shape).background(color)
-            .border(1.dp, Color.White.copy(alpha = 0.2f), shape)
-        else -> modifier.frosted(shape, 14.dp)
+        brush != null -> modifier.clip(shape).background(brush)
+        color != Color.Unspecified -> modifier.clip(shape).background(color)
+        else -> modifier.frosted(shape)
     }
     Box(m.padding(pad.dp), content = content)
 }
@@ -155,13 +138,8 @@ fun RoundBtn(
             .size(size.dp)
             .scale(sc)
             .graphicsLayer { alpha = a }
-            .shadow(8.dp, CircleShape, ambientColor = bg.copy(alpha = 0.5f), spotColor = bg.copy(alpha = 0.7f))
             .clip(CircleShape)
             .background(bg)
-            .drawBehind {
-                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent), endY = this.size.height * 0.55f))
-            }
-            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, null, tint = tint, modifier = Modifier.size((size * 0.46f).dp)) }
@@ -267,7 +245,6 @@ fun BottomNav(icons: List<ImageVector>, labels: List<String>, selected: Int, onS
                         Modifier.fillMaxSize().padding(horizontal = 7.dp, vertical = 8.dp)
                             .graphicsLayer { alpha = pill; scaleX = 0.6f + 0.4f * pillRaw; scaleY = 0.6f + 0.4f * pillRaw }
                             .clip(CircleShape).background(OrangeBrush)
-                            .drawBehind { drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.3f), Color.Transparent), endY = size.height * 0.55f)) }
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(ic, null, tint = lerp(pal.sub, Color.White, pill), modifier = Modifier.size(26.dp))
