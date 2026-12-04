@@ -72,6 +72,7 @@ object ProxyParser {
             link.startsWith("vless://") -> vless(link)
             link.startsWith("trojan://") -> trojan(link)
             link.startsWith("ss://") -> ss(link)
+            link.startsWith("warp://") -> warp(link)
             else -> null
         }
     } catch (e: Exception) {
@@ -200,6 +201,33 @@ object ProxyParser {
         return ProxyNode(name.ifEmpty { "$host:$port" }, "trojan", host, port, link, out)
     }
 
+    private fun warp(link: String): ProxyNode? {
+        val rest = link.removePrefix("warp://")
+        val name = dec(rest.substringAfter('#', ""))
+        val noFrag = rest.substringBefore('#')
+        val main = noFrag.substringBefore('?')
+        val q = query(noFrag.substringAfter('?', ""))
+        val at = main.lastIndexOf('@')
+        if (at < 0) return null
+        val priv = dec(main.substring(0, at))
+        val (host, port) = hostPort(main.substring(at + 1)) ?: return null
+        val pub = q["pub"] ?: return null
+        val addr = JSONArray()
+        q["a4"]?.takeIf { it.isNotEmpty() }?.let { addr.put("$it/32") }
+        q["a6"]?.takeIf { it.isNotEmpty() }?.let { addr.put("$it/128") }
+        if (addr.length() == 0) return null
+        val st = JSONObject().put("secretKey", priv).put("address", addr).put("mtu", 1280)
+            .put("peers", JSONArray().put(
+                JSONObject().put("publicKey", pub)
+                    .put("allowedIPs", JSONArray().put("0.0.0.0/0").put("::/0"))
+                    .put("endpoint", "$host:$port")
+            ))
+        val res = (q["res"] ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
+        if (res.size == 3) st.put("reserved", JSONArray(res))
+        val out = JSONObject().put("protocol", "wireguard").put("settings", st)
+        return ProxyNode(name.ifEmpty { "WARP $host:$port" }, "warp", host, port, link, out)
+    }
+
     private fun ss(link: String): ProxyNode? {
         val rest = link.removePrefix("ss://")
         if (rest.contains("plugin=")) return null
@@ -236,8 +264,22 @@ object ProxyParser {
 object XrayConfig {
 
     /** یک خروجی؛ ورودی SOCKS محلی (برای VPN). */
-    fun single(outbound: JSONObject, port: Int): String {
-        val proxy = JSONObject(outbound.toString()).put("tag", "proxy")
+    /** تکه‌تکه کردن ClientHello در TLS (دور زدن فیلتر SNI): هر خروجی از یک freedom مخصوص رد می‌شه. */
+    private fun fragmentOut(): JSONObject = JSONObject().put("protocol", "freedom").put("tag", "frag")
+        .put("settings", JSONObject().put("fragment",
+            JSONObject().put("packets", "tlshello").put("length", "100-200").put("interval", "10-20")))
+
+    private fun fragged(o: JSONObject): JSONObject {
+        val proto = o.optString("protocol")
+        if (proto == "wireguard" || proto == "freedom") return o
+        val ss = o.optJSONObject("streamSettings") ?: JSONObject().also { o.put("streamSettings", it) }
+        val so = ss.optJSONObject("sockopt") ?: JSONObject().also { ss.put("sockopt", it) }
+        so.put("dialerProxy", "frag")
+        return o
+    }
+
+    fun single(outbound: JSONObject, port: Int, fragment: Boolean = false): String {
+        val proxy = JSONObject(outbound.toString()).put("tag", "proxy").let { if (fragment) fragged(it) else it }
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("inbounds", JSONArray().put(
@@ -248,12 +290,13 @@ object XrayConfig {
                         .put("destOverride", JSONArray().put("http").put("tls")))
             ))
             .put("outbounds", JSONArray().put(proxy)
-                .put(JSONObject().put("protocol", "freedom").put("tag", "direct")))
+                .put(JSONObject().put("protocol", "freedom").put("tag", "direct"))
+                .apply { if (fragment) put(fragmentOut()) })
             .toString()
     }
 
     /** چند کانفیگ هم‌زمان برای تست: هر کدوم یک پورت SOCKS خودش رو داره. */
-    fun test(nodes: List<ProxyNode>, basePort: Int): String {
+    fun test(nodes: List<ProxyNode>, basePort: Int, fragment: Boolean = false): String {
         val inbounds = JSONArray()
         val outbounds = JSONArray()
         val rules = JSONArray()
@@ -262,10 +305,11 @@ object XrayConfig {
                 JSONObject().put("tag", "in$i").put("listen", "127.0.0.1").put("port", basePort + i)
                     .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false))
             )
-            outbounds.put(JSONObject(n.outbound.toString()).put("tag", "out$i"))
+            outbounds.put(JSONObject(n.outbound.toString()).put("tag", "out$i").let { if (fragment) fragged(it) else it })
             rules.put(JSONObject().put("type", "field").put("inboundTag", JSONArray().put("in$i")).put("outboundTag", "out$i"))
         }
         outbounds.put(JSONObject().put("protocol", "freedom").put("tag", "direct"))
+        if (fragment) outbounds.put(fragmentOut())
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("inbounds", inbounds)

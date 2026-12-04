@@ -26,7 +26,7 @@ object ProxyTester {
             val runner = XrayRunner(ctx, "test")
             // آدرس سرورها رو خودمون از DNS عمومی می‌گیریم (مودم ممکنه DNS رو خراب کرده باشه)
             val resolved = coroutineScope { chunk.map { n -> async { n.resolved() } }.awaitAll() }
-            val ok = runner.start(XrayConfig.test(resolved, BASE_PORT), BASE_PORT)
+            val ok = runner.start(XrayConfig.test(resolved, BASE_PORT, Tweaks.fragment(ctx)), BASE_PORT)
             if (!ok) {
                 runner.stop()
                 chunk.forEach { val r = ProxyResult(it, -1); results.add(r); onResult(r) }
@@ -58,7 +58,7 @@ object ProxyTester {
             if (top.isEmpty()) return@withContext out
             val runner = XrayRunner(ctx, "speed")
             val resolved = coroutineScope { top.map { r -> async { r.node.resolved() } }.awaitAll() }
-            if (!runner.start(XrayConfig.test(resolved, BASE_PORT + 100), BASE_PORT + 100)) {
+            if (!runner.start(XrayConfig.test(resolved, BASE_PORT + 100, Tweaks.fragment(ctx)), BASE_PORT + 100)) {
                 runner.stop()
                 return@withContext top
             }

@@ -61,7 +61,7 @@ class ParProxyService : VpnService() {
             CrashLog.clear(this)
             CrashLog.mark(this, "xray start")
             val x = XrayRunner(this, "main")
-            if (!x.start(XrayConfig.single(outbound, PORT), PORT)) {
+            if (!x.start(XrayConfig.single(outbound, PORT, Tweaks.fragment(this)), PORT)) {
                 x.stop(); _failed.value = true; return@synchronized
             }
             xray = x

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -75,6 +76,7 @@ import app.par.engine.ConfigSources
 import app.par.engine.CrashLog
 import app.par.engine.ParProxyService
 import app.par.engine.ProxyNode
+import app.par.engine.Tweaks
 import app.par.engine.ProxyResult
 import app.par.engine.ProxyStore
 import app.par.engine.ProxyTester
@@ -89,7 +91,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
+private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack: () -> Unit) {
+    val special = fan || warp
     val ctx = LocalContext.current
     val fa = LocalFa.current
     val pal = LocalPal.current
@@ -169,7 +172,7 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
             rows.addAll(nodes.map { ProxyResult(it, -2) })
             phase = 2
             val slow = c == Carrier.TCI || c == Carrier.OTHER
-            val res = ProxyTester.testAll(ctx, nodes, batch = if (slow) 10 else 24, timeoutMs = if (slow) 8000 else 5000) { r ->
+            val res = ProxyTester.testAll(ctx, nodes, batch = if (warp) 12 else if (slow) 10 else 24, timeoutMs = if (warp) 9000 else if (slow) 8000 else 5000) { r ->
                 val i = rows.indexOfFirst { it.node.key == r.node.key }
                 if (i >= 0) rows[i] = r
             }
@@ -194,6 +197,19 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
             val best = saved.firstOrNull { it.ms >= 0 }
             if (best != null) connectOrAsk(best.node)
             else Toast.makeText(ctx, tr(fa, "هیچ کانفیگی یوتیوب رو باز نکرد", "No config could open YouTube"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun warpSearch() {
+        scope.launch {
+            stat = tr(fa, "در حال ساخت حساب وارپ…", "Creating WARP account…")
+            try {
+                val a = withContext(Dispatchers.IO) { app.par.engine.Warp.account(ctx) }
+                stat = ""
+                run(false, app.par.engine.Warp.candidates(a))
+            } catch (e: Exception) {
+                stat = tr(fa, "ساخت حساب وارپ نشد (${(e.message ?: "").take(60)})", "Could not create a WARP account (${(e.message ?: "").take(60)})")
+            }
         }
     }
 
@@ -230,7 +246,7 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RoundBtn(Icons.Rounded.ArrowBack, size = 44, bg = pal.card, tint = Orange) { onBack() }
             Spacer(Modifier.width(12.dp))
-            T(if (fan) tr(fa, "فن میرزا", "Mirza Fan") else tr(fa, "حالت سریع", "Fast mode"), 18.sp, FontWeight.Bold)
+            T(if (fan) tr(fa, "فن میرزا", "Mirza Fan") else if (warp) tr(fa, "وارپ", "WARP") else tr(fa, "حالت سریع", "Fast mode"), 18.sp, FontWeight.Bold)
         }
         if (fan) FanCard(busy) { nodes -> run(false, nodes) }
 
@@ -242,16 +258,18 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
                     orbState == 1 -> {}
                     best != null -> connectOrAsk(best.node)
                     fan -> {}
+                    warp -> warpSearch()
                     else -> run(true)
                 }
             }
-            if (fan) {
+            if (special) {
                 Tile(
                     Modifier.fillMaxWidth(), RoundedCornerShape(40.dp),
-                    brush = Brush.verticalGradient(listOf(Color(0xFF3A1416), Color(0xFF15161A))), pad = 4
+                    brush = Brush.verticalGradient(listOf(if (warp) Color(0xFF3A2A10) else Color(0xFF3A1416), Color(0xFF15161A))), pad = 4
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        ConnectOrb(orbState, FanRed, FanRedDeep, Color(0xFFFF9A8F)) { tap() }
+                        if (warp) ConnectOrb(orbState, Color(0xFFFFB020), Color(0xFFE58A00), Color(0xFFFFE2A8)) { tap() }
+                        else ConnectOrb(orbState, FanRed, FanRedDeep, Color(0xFFFF9A8F)) { tap() }
                     }
                 }
             } else {
@@ -280,6 +298,8 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
 
         if (phase == 2) Bar(prog, Modifier.padding(horizontal = 40.dp))
 
+        if (!warp) Pop(1) { FragmentRow() }
+
         // اپراتور
         Pop(1) {
             Row(Modifier.fillMaxWidth().frosted(CircleShape, 8.dp).padding(4.dp)) {
@@ -302,7 +322,7 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
 
         Pop(2) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (fan) Spacer(Modifier.weight(1f)) else Box(Modifier.weight(1f)) {
+                if (special) Spacer(Modifier.weight(1f)) else Box(Modifier.weight(1f)) {
                     InfoRow(
                         "", tr(fa,
                             "میرزا کانفیگ‌های رایگان رو می‌گیره، روی اینترنت خودت با یوتیوب (تأخیر و سرعت دانلود) تست می‌کنه و بهترین‌ها رو برای هر اپراتور جدا نگه می‌داره. دکمه‌ی وسط به بهترین ذخیره‌شده وصل می‌شه. ⚠️ کانفیگ‌های رایگان عمومی ناشناسن و صاحبشون می‌تونه ترافیکت رو ببینه؛ برای بانک و حساب‌های حساس استفاده نکن.",
@@ -313,14 +333,14 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
                     RoundBtn(Icons.Rounded.Refresh, size = 44, bg = pal.card, tint = Orange, enabled = !busy) { run(false) }
                     Spacer(Modifier.width(8.dp))
                 }
-                if (!fan) RoundBtn(Icons.Rounded.Search, size = 44, enabled = !busy) { run(true) }
+                if (!fan) RoundBtn(Icons.Rounded.Search, size = 44, enabled = !busy) { if (warp) warpSearch() else run(true) }
             }
         }
 
         val shown: List<ProxyResult> =
             if (busy && rows.isNotEmpty()) ProxyStore.sorted(rows.toList()).filter { it.ms != -1 }.take(12)
             else saved.take(15)
-        if (fan) {
+        if (special) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 shown.chunked(2).forEachIndexed { ri, pair ->
                     Pop(3 + minOf(ri, 8)) {
@@ -344,7 +364,7 @@ private fun ConnectPage(tag: String, fan: Boolean, onBack: () -> Unit) {
                                                 r.ms == -2 -> "…"
                                                 else -> "✕"
                                             },
-                                            17.sp, FontWeight.Bold, FanRed
+                                            17.sp, FontWeight.Bold, (if (warp) Color(0xFFFFB020) else FanRed)
                                         )
                                     }
                                 }
@@ -482,6 +502,7 @@ fun BypassTab() {
         when (pg) {
             1 -> ConnectPage("", false) { page = 0 }
             2 -> ConnectPage("fan", true) { page = 0 }
+            3 -> ConnectPage("warp", false, true) { page = 0 }
             else -> Box(
                 Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(36.dp))
             ) {
@@ -500,7 +521,7 @@ fun BypassTab() {
                 ) {
                     Pop(0, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, tr(fa, "حالت سریع", "Fast mode")) { page = 1 } }
                     Pop(1, Modifier.weight(1f)) { AppIcon(Icons.Rounded.AutoAwesome, tr(fa, "فن میرزا", "Mirza Fan")) { page = 2 } }
-                    Spacer(Modifier.weight(1f))
+                    Pop(2, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Cloud, tr(fa, "وارپ", "WARP")) { page = 3 } }
                 }
             }
         }
@@ -526,3 +547,30 @@ private fun AppIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label
 
 private val FanRed = Color(0xFFE5483F)
 private val FanRedDeep = Color(0xFFB02A28)
+
+
+/** کلید «تکه‌تکه کردن» (فرگمنت TLS) برای دور زدن فیلتر SNI */
+@Composable
+private fun FragmentRow() {
+    val ctx = LocalContext.current
+    val fa = LocalFa.current
+    val pal = LocalPal.current
+    var on by remember { mutableStateOf(Tweaks.fragment(ctx)) }
+    val knob by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "frag")
+    InfoRow(
+        tr(fa, "فرگمنت", "Fragment"),
+        tr(fa, "بسته‌ی اول اتصال امن را تکه‌تکه می‌فرستد تا فیلتر نتواند اسم سایت را ببیند. اگر وصل نشد خاموشش کن و دوباره جستجو کن.",
+            "Splits the first secure-connection packet so the filter can't read the site name. If it won't connect, turn it off and search again."),
+        trailing = {
+            Box(
+                Modifier.width(52.dp).height(30.dp).clip(CircleShape)
+                    .background(if (on) Orange else pal.card2)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        on = !on; Tweaks.setFragment(ctx, on)
+                    }.padding(3.dp)
+            ) {
+                Box(Modifier.padding(start = (22f * knob.coerceIn(0f, 1f)).dp).size(24.dp).clip(CircleShape).background(Color.White))
+            }
+        }
+    )
+}
