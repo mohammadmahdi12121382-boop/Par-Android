@@ -153,8 +153,9 @@ object FanMirza {
     }
 
     fun stableCandidates(ctx: Context, d: Deployed): List<ProxyNode> {
-        val list = ArrayList(stableCandidates(d))
+        val list = ArrayList<ProxyNode>()
         val seen = HashSet<String>()
+        // آدرس‌هایی که قبلاً روی این گوشی جواب داده‌ان، اول
         for (c in Carrier.values()) {
             for (r in ProxyStore.load(ctx, c, "fan")) {
                 val h = r.node.host
@@ -163,6 +164,14 @@ object FanMirza {
                 }
             }
         }
+        // هنوز آدرس سالم کافی نداریم (مثلاً بار اول): همین حالا اسکن می‌کنیم؛ برنده‌ها ذخیره می‌شن و دفعه‌ی بعد ثابت می‌مونن
+        var guard = 0
+        while (list.size < 30 && guard++ < 400) {
+            val ip = randomIp()
+            if (!seen.add(ip)) continue
+            ProxyParser.parse(link(ip, d, "فن میرزا · $ip"))?.let { list.add(it) }
+        }
+        stableCandidates(d).forEach { list.add(it) }
         return list
     }
 }
