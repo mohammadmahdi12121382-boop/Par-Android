@@ -12,7 +12,10 @@ import java.net.Proxy
 import java.net.URL
 
 /** ms: -2 هنوز تست نشده ، -1 نشد */
-data class ProxyResult(val node: ProxyNode, val ms: Int, val mbps: Double = -1.0)
+data class ProxyResult(val node: ProxyNode, val ms: Int, val mbps: Double = -1.0, val cc: String = "") {
+    /** پرچم کشور خروجی (ایموجی) */
+    val flag: String get() = if (cc.length == 2) String(Character.toChars(0x1F1E6 + (cc[0].uppercaseChar() - 'A'))) + String(Character.toChars(0x1F1E6 + (cc[1].uppercaseChar() - 'A'))) else ""
+}
 
 /** تست اینکه هر کانفیگ چقدر سریع یوتیوب رو روی همین اینترنت باز می‌کنه. */
 object ProxyTester {
@@ -36,7 +39,8 @@ object ProxyTester {
                 coroutineScope {
                     chunk.mapIndexed { i, n ->
                         async {
-                            val r = ProxyResult(n, probe(BASE_PORT + i, timeoutMs))
+                            val ms = probe(BASE_PORT + i, timeoutMs)
+                            val r = ProxyResult(n, ms, -1.0, if (ms >= 0) country(BASE_PORT + i) else "")
                             synchronized(results) { results.add(r) }
                             onResult(r)
                         }
@@ -47,6 +51,22 @@ object ProxyTester {
             }
         }
         results
+    }
+
+    /** کشور واقعی خروجی (از دید یک سایت بیرونی)؛ خالی = نشد. */
+    fun country(port: Int): String {
+        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
+        for ((u, key) in listOf("https://api.country.is/" to "country", "https://ipwho.is/" to "country_code")) {
+            try {
+                val c = URL(u).openConnection(proxy) as HttpURLConnection
+                c.connectTimeout = 4000; c.readTimeout = 4000; c.useCaches = false
+                val t = c.inputStream.bufferedReader().readText()
+                c.disconnect()
+                val v = org.json.JSONObject(t).optString(key)
+                if (v.length == 2) return v.uppercase()
+            } catch (e: Exception) { }
+        }
+        return ""
     }
 
     fun best(r: List<ProxyResult>): ProxyResult? = ProxyStore.sorted(r).firstOrNull { it.ms >= 0 }

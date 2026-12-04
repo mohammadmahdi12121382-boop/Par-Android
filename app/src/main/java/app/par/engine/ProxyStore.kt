@@ -50,7 +50,7 @@ object ProxyStore {
         (0 until arr.length()).mapNotNull {
             val o = arr.getJSONObject(it)
             val n = ProxyParser.parse(o.getString("link")) ?: return@mapNotNull null
-            ProxyResult(n, o.optInt("ms", -1), o.optDouble("mbps", -1.0))
+            ProxyResult(n, o.optInt("ms", -1), o.optDouble("mbps", -1.0), o.optString("cc", ""))
         }
     } catch (e: Exception) {
         emptyList()
@@ -70,7 +70,7 @@ object ProxyStore {
         try {
             val arr = JSONArray()
             out.forEach {
-                arr.put(JSONObject().put("link", it.node.link).put("ms", it.ms).put("mbps", it.mbps))
+                arr.put(JSONObject().put("link", it.node.link).put("ms", it.ms).put("mbps", it.mbps).put("cc", it.cc))
             }
             file(ctx, c, tag).writeText(arr.toString())
         } catch (e: Exception) { }
