@@ -1,0 +1,19 @@
+name: Inspect libs
+on: workflow_dispatch
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: |
+          M=https://repo1.maven.org/maven2
+          curl -fsSL -o t.aar $M/info/guardianproject/tor-android/0.4.9.12/tor-android-0.4.9.12.aar
+          curl -fsSL -o i.aar $M/com/netzarchitekten/IPtProxy/5.10.0/IPtProxy-5.10.0.aar
+          mkdir t i; unzip -q t.aar -d t; unzip -q i.aar -d i
+          echo "== tor aar"; find t -type f | head -50; ls -la t/jni/* || true
+          echo "== iptproxy aar"; find i -type f | head -50; ls -la i/jni/* || true
+          for j in t/classes.jar i/classes.jar; do echo "== $j"; unzip -l $j | awk '{print $4}' | grep -v '/$' | head -80; done
+          echo "== javap IPtProxy"; mkdir -p x; cd x; unzip -q ../i/classes.jar; for c in $(find . -name '*.class' | grep -i 'IPtProxy/' | sed 's#^\./##; s#\.class$##; s#/#.#g'); do javap -public -cp . $c; done
+          cd ..; mkdir -p y; cd y; unzip -q ../t/classes.jar; for c in $(find . -name '*.class' | grep -v '\$' | sed 's#^\./##; s#\.class$##; s#/#.#g' | head -20); do javap -public -cp . $c; done
+          cat ../t/AndroidManifest.xml ../i/AndroidManifest.xml
