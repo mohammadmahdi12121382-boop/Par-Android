@@ -278,7 +278,13 @@ object XrayConfig {
         return o
     }
 
+    private fun isTor(o: JSONObject): Boolean = try {
+        o.optString("protocol") == "socks" &&
+            o.getJSONObject("settings").getJSONArray("servers").getJSONObject(0).optInt("port") == TorRunner.SOCKS
+    } catch (e: Exception) { false }
+
     fun single(outbound: JSONObject, port: Int, fragment: Boolean = false): String {
+        if (isTor(outbound)) return torSingle(outbound, port)
         val proxy = JSONObject(outbound.toString()).put("tag", "proxy").let { if (fragment) fragged(it) else it }
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
@@ -292,6 +298,28 @@ object XrayConfig {
             .put("outbounds", JSONArray().put(proxy)
                 .put(JSONObject().put("protocol", "freedom").put("tag", "direct"))
                 .apply { if (fragment) put(fragmentOut()) })
+            .toString()
+    }
+
+    /** تور فقط TCP رو می‌شناسه: DNS رو خود Xray با DoH از داخل تور می‌پرسه و بقیه‌ی UDP بسته می‌شه. */
+    private fun torSingle(outbound: JSONObject, port: Int): String {
+        val proxy = JSONObject(outbound.toString()).put("tag", "proxy")
+        return JSONObject()
+            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("dns", JSONObject().put("servers", JSONArray().put("https://1.1.1.1/dns-query")).put("queryStrategy", "UseIPv4"))
+            .put("inbounds", JSONArray().put(
+                JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", port)
+                    .put("protocol", "socks")
+                    .put("settings", JSONObject().put("auth", "noauth").put("udp", true).put("ip", "127.0.0.1"))
+                    .put("sniffing", JSONObject().put("enabled", true)
+                        .put("destOverride", JSONArray().put("http").put("tls")))
+            ))
+            .put("outbounds", JSONArray().put(proxy)
+                .put(JSONObject().put("protocol", "dns").put("tag", "dns-out"))
+                .put(JSONObject().put("protocol", "blackhole").put("tag", "block")))
+            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", JSONArray()
+                .put(JSONObject().put("type", "field").put("network", "udp").put("port", "53").put("outboundTag", "dns-out"))
+                .put(JSONObject().put("type", "field").put("network", "udp").put("outboundTag", "block"))))
             .toString()
     }
 

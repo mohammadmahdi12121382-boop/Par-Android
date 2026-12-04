@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -77,6 +78,7 @@ import app.par.engine.CrashLog
 import app.par.engine.ParProxyService
 import app.par.engine.ProxyNode
 import app.par.engine.Tweaks
+import app.par.engine.TorRunner
 import app.par.engine.ProxyResult
 import app.par.engine.ProxyStore
 import app.par.engine.ProxyTester
@@ -503,6 +505,7 @@ fun BypassTab() {
             1 -> ConnectPage("", false) { page = 0 }
             2 -> ConnectPage("fan", true) { page = 0 }
             3 -> ConnectPage("warp", false, true) { page = 0 }
+            4 -> TorPage { page = 0 }
             else -> Box(
                 Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(36.dp))
             ) {
@@ -522,6 +525,7 @@ fun BypassTab() {
                     Pop(0, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, tr(fa, "حالت سریع", "Fast mode")) { page = 1 } }
                     Pop(1, Modifier.weight(1f)) { AppIcon(Icons.Rounded.AutoAwesome, tr(fa, "فن میرزا", "Mirza Fan")) { page = 2 } }
                     Pop(2, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Cloud, tr(fa, "وارپ", "WARP")) { page = 3 } }
+                    Pop(3, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Security, tr(fa, "تور", "Tor")) { page = 4 } }
                 }
             }
         }
@@ -573,4 +577,82 @@ private fun FragmentRow() {
             }
         }
     )
+}
+
+
+/** «تور» با پل Snowflake؛ همه‌چیز داخل برنامه، بدون اپ دیگه */
+@Composable
+private fun TorPage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val fa = LocalFa.current
+    val pal = LocalPal.current
+    val scope = rememberCoroutineScope()
+    val active by ParProxyService.active.collectAsState()
+    val pct by TorRunner.progress.collectAsState()
+    val line by TorRunner.last.collectAsState()
+    var starting by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf("") }
+    val orbState = if (active == "Tor") 2 else if (starting) 1 else 0
+    val purple = Color(0xFF8E5AB5)
+
+    fun go() {
+        err = ""
+        starting = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { TorRunner.start(ctx) }
+            if (ok) {
+                ParProxyService.start(ctx, "Tor", TorRunner.outbound().toString())
+                delay(2500)
+                if (ParProxyService.active.value == null) err = tr(fa, "VPN بالا نیامد", "VPN did not start")
+            } else err = tr(fa, "وصل نشد", "Could not connect") + ": " + TorRunner.last.value
+            starting = false
+        }
+    }
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) go()
+        else Toast.makeText(ctx, tr(fa, "اجازه داده نشد", "Permission not granted"), Toast.LENGTH_SHORT).show()
+    }
+
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            RoundBtn(Icons.Rounded.ArrowBack, size = 44, bg = pal.card, tint = Orange) { onBack() }
+            Spacer(Modifier.width(12.dp))
+            T(tr(fa, "تور", "Tor"), 18.sp, FontWeight.Bold)
+        }
+        Pop(0) {
+            Tile(
+                Modifier.fillMaxWidth(), RoundedCornerShape(40.dp),
+                brush = Brush.verticalGradient(listOf(Color(0xFF2E1B3D), Color(0xFF15161A))), pad = 4
+            ) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    ConnectOrb(orbState, purple, Color(0xFF5E3A80), Color(0xFFD3B4EE)) {
+                        when (orbState) {
+                            2 -> { ParProxyService.stop(ctx); TorRunner.stop() }
+                            1 -> {}
+                            else -> {
+                                val i = VpnService.prepare(ctx)
+                                if (i == null) go() else consent.launch(i)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Box(Modifier.heightIn(min = 26.dp).padding(horizontal = 12.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            T(
+                when {
+                    orbState == 2 -> tr(fa, "وصل است", "Connected")
+                    starting -> num(fa, pct) + "٪  " + line.take(40)
+                    err.isNotEmpty() -> err
+                    else -> tr(fa, "برای وصل شدن لمس کن", "Tap to connect")
+                },
+                14.sp, FontWeight.SemiBold, if (orbState == 2) Good else if (err.isNotEmpty()) Bad else pal.sub, align = TextAlign.Center
+            )
+        }
+        if (starting) Bar(pct / 100f, Modifier.padding(horizontal = 40.dp))
+        InfoRow(
+            "", tr(fa, "از پل Snowflake استفاده می‌کند. بار اول ممکن است تا دو دقیقه طول بکشد و سرعتش از بقیه‌ی روش‌ها کمتر است؛ در عوض سخت‌تر از همه بسته می‌شود.",
+                "Uses Snowflake bridges. First connect may take up to two minutes and it is slower than other methods, but it is the hardest to block.")
+        )
+    }
 }
