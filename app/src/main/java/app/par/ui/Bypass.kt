@@ -140,16 +140,18 @@ fun BypassTab() {
     }
 
     /** fetch=true: کانفیگ تازه می‌گیره؛ false: فقط ذخیره‌شده‌ها رو دوباره می‌سنجه */
-    fun run(fetch: Boolean) {
+    fun run(fetch: Boolean, custom: List<ProxyNode>? = null) {
         if (busy) return
         val c = carrier
         scope.launch {
             rows.clear(); ytMs = -3
             val nodes: List<ProxyNode>
-            if (fetch) {
+            if (custom != null) nodes = custom
+            else if (fetch) {
                 phase = 1
                 nodes = ConfigSources.fetchCandidates(96)
             } else nodes = saved.map { it.node }
+            val keepOld = fetch || custom != null
             if (nodes.isEmpty()) {
                 phase = 0
                 val st = ConfigSources.lastStat
@@ -164,10 +166,10 @@ fun BypassTab() {
                 val i = rows.indexOfFirst { it.node.key == r.node.key }
                 if (i >= 0) rows[i] = r
             }
-            saved = ProxyStore.merge(ctx, c, res, keepOld = fetch)
+            saved = ProxyStore.merge(ctx, c, res, keepOld = keepOld)
             val okN = res.count { it.ms >= 0 }
             val st = ConfigSources.lastStat
-            stat = if (fetch) tr(fa, "از ${num(fa, nodes.size)} کانفیگ، ${num(fa, okN)} تا یوتیوب رو باز کرد (منبع: ${num(fa, st.first)}/${num(fa, st.second)})",
+            stat = if (fetch && custom == null) tr(fa, "از ${num(fa, nodes.size)} کانفیگ، ${num(fa, okN)} تا یوتیوب رو باز کرد (منبع: ${num(fa, st.first)}/${num(fa, st.second)})",
                 "$okN of ${nodes.size} configs opened YouTube (sources ${st.first}/${st.second})")
             else tr(fa, "${num(fa, okN)} از ${num(fa, nodes.size)} هنوز کار می‌کنه", "$okN of ${nodes.size} still work")
             val top = ProxyStore.sorted(res).filter { it.ms >= 0 }.take(8)
@@ -178,7 +180,7 @@ fun BypassTab() {
                     if (i >= 0) rows[i] = r
                 }
                 val all = res.map { r -> sp.firstOrNull { it.node.key == r.node.key } ?: r }
-                saved = ProxyStore.merge(ctx, c, all, keepOld = fetch)
+                saved = ProxyStore.merge(ctx, c, all, keepOld = keepOld)
             }
             rows.clear()
             phase = 0
@@ -312,6 +314,7 @@ fun BypassTab() {
                 }
             }
         }
+        Pop(12) { FanCard(busy) { nodes -> run(false, nodes) } }
     }
 }
 
