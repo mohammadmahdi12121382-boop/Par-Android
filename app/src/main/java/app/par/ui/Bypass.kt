@@ -523,3 +523,6 @@ private fun AppIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label
         T(label, 12.sp, FontWeight.SemiBold, Color.White, align = TextAlign.Center)
     }
 }
+
+private val FanRed = Color(0xFFE5483F)
+private val FanRedDeep = Color(0xFFB02A28)
