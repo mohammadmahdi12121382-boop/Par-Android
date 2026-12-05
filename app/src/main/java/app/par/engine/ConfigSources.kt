@@ -63,7 +63,7 @@ object ConfigSources {
     }
 
     /** همه‌ی منابع هم‌زمان؛ هر منبع اولین آدرس سالمش. برمی‌گردونه حداکثر [limit] کانفیگ مخلوط از چند پروتکل. */
-    suspend fun fetchCandidates(limit: Int = 48): List<ProxyNode> = withContext(Dispatchers.IO) {
+    suspend fun fetchCandidates(limit: Int = 96): List<ProxyNode> = withContext(Dispatchers.IO) {
         val srcs = loadSources()
         val all = coroutineScope {
             srcs.map { s ->

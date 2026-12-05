@@ -1,11 +1,79 @@
 [
-  {"name": "barry-far", "urls": [
-    "https://raw.githubusercontent.com/barry-far/V2ray-config/main/All_Configs_Sub.txt",
-    "https://cdn.jsdelivr.net/gh/barry-far/V2ray-config@main/All_Configs_Sub.txt"]},
-  {"name": "Epodonios", "urls": [
-    "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt",
-    "https://cdn.jsdelivr.net/gh/Epodonios/v2ray-configs@main/All_Configs_Sub.txt"]},
-  {"name": "barry-far vless", "urls": [
-    "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Splitted-By-Protocol/vless.txt",
-    "https://cdn.jsdelivr.net/gh/barry-far/V2ray-config@main/Splitted-By-Protocol/vless.txt"]}
+ {
+  "name": "barry-far",
+  "urls": [
+   "https://raw.githubusercontent.com/barry-far/V2ray-config/main/All_Configs_Sub.txt",
+   "https://cdn.jsdelivr.net/gh/barry-far/V2ray-config@main/All_Configs_Sub.txt"
+  ]
+ },
+ {
+  "name": "Epodonios",
+  "urls": [
+   "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt",
+   "https://cdn.jsdelivr.net/gh/Epodonios/v2ray-configs@main/All_Configs_Sub.txt"
+  ]
+ },
+ {
+  "name": "barry-far vless",
+  "urls": [
+   "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Splitted-By-Protocol/vless.txt",
+   "https://cdn.jsdelivr.net/gh/barry-far/V2ray-config@main/Splitted-By-Protocol/vless.txt"
+  ]
+ },
+ {
+  "name": "mahdibland",
+  "urls": [
+   "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt",
+   "https://cdn.jsdelivr.net/gh/mahdibland/V2RayAggregator@master/sub/sub_merge.txt"
+  ]
+ },
+ {
+  "name": "Pawdroid",
+  "urls": [
+   "https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub",
+   "https://cdn.jsdelivr.net/gh/Pawdroid/Free-servers@main/sub"
+  ]
+ },
+ {
+  "name": "ebrasha",
+  "urls": [
+   "https://raw.githubusercontent.com/ebrasha/free-v2ray-public-list/main/V2Ray-Config-By-EbraSha.txt",
+   "https://cdn.jsdelivr.net/gh/ebrasha/free-v2ray-public-list@main/V2Ray-Config-By-EbraSha.txt"
+  ]
+ },
+ {
+  "name": "MatinGhanbari",
+  "urls": [
+   "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt",
+   "https://cdn.jsdelivr.net/gh/MatinGhanbari/v2ray-configs@main/subscriptions/v2ray/super-sub.txt"
+  ]
+ },
+ {
+  "name": "soroushmirzaei",
+  "urls": [
+   "https://raw.githubusercontent.com/soroushmirzaei/telegram-configs-collector/main/protocols/vless",
+   "https://cdn.jsdelivr.net/gh/soroushmirzaei/telegram-configs-collector@main/protocols/vless"
+  ]
+ },
+ {
+  "name": "ermaozi",
+  "urls": [
+   "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt",
+   "https://cdn.jsdelivr.net/gh/ermaozi/get_subscribe@main/subscribe/v2ray.txt"
+  ]
+ },
+ {
+  "name": "Danialsamadi",
+  "urls": [
+   "https://raw.githubusercontent.com/Danialsamadi/v2go/main/AllConfigsSub.txt",
+   "https://cdn.jsdelivr.net/gh/Danialsamadi/v2go@main/AllConfigsSub.txt"
+  ]
+ },
+ {
+  "name": "NiREvil",
+  "urls": [
+   "https://raw.githubusercontent.com/NiREvil/vless/main/sub/SSTime",
+   "https://cdn.jsdelivr.net/gh/NiREvil/vless@main/sub/SSTime"
+  ]
+ }
 ]

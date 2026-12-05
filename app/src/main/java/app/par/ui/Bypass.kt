@@ -174,7 +174,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
             rows.addAll(nodes.map { ProxyResult(it, -2) })
             phase = 2
             val slow = c == Carrier.TCI || c == Carrier.OTHER
-            val res = ProxyTester.testAll(ctx, nodes, batch = if (warp) 12 else if (slow) 10 else 24, timeoutMs = if (warp) 9000 else if (slow) 8000 else 5000) { r ->
+            val res = ProxyTester.testAll(ctx, nodes, batch = if (warp) 12 else if (slow) 16 else 24, timeoutMs = if (warp) 9000 else if (slow) 8000 else 5000) { r ->
                 val i = rows.indexOfFirst { it.node.key == r.node.key }
                 if (i >= 0) rows[i] = r
             }
