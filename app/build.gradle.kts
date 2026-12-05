@@ -65,7 +65,5 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("info.guardianproject:tor-android:0.4.9.12")
-    implementation("info.guardianproject:jtorctl:0.4.5.7")
     implementation("com.netzarchitekten:IPtProxy:5.10.0")
 }
