@@ -42,7 +42,7 @@ async function dnsQuery(payload) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
-function handle(ws) {
+function handle(ws, early) {
   let sock = null;
   let writer = null;
   let first = true;
@@ -118,6 +118,7 @@ function handle(ws) {
     })).catch(closeAll);
   };
 
+  if (early) chain = chain.then(() => onData(early)).catch(closeAll);
   ws.addEventListener('message', (e) => {
     chain = chain.then(() => onData(e.data)).catch(closeAll);
   });
@@ -134,7 +135,17 @@ export default {
     const client = pair[0];
     const server = pair[1];
     server.accept();
-    handle(server);
-    return new Response(null, { status: 101, webSocket: client });
+    // early data (ed=2560): اولین بسته توی هدر Sec-WebSocket-Protocol میاد → یک رفت‌وبرگشت کمتر، پینگ پایین‌تر
+    const proto = req.headers.get('Sec-WebSocket-Protocol');
+    let early = null;
+    if (proto) {
+      try {
+        const b = atob(proto.replace(/-/g, '+').replace(/_/g, '/'));
+        early = Uint8Array.from(b, (c) => c.charCodeAt(0)).buffer;
+      } catch (e) {}
+    }
+    handle(server, early);
+    const headers = proto ? { 'Sec-WebSocket-Protocol': proto } : {};
+    return new Response(null, { status: 101, webSocket: client, headers });
   },
 };

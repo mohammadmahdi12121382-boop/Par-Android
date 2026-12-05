@@ -21,13 +21,13 @@ object FanMirza {
 
     class FanException(msg: String) : Exception(msg)
 
-    data class Deployed(val host: String, val uuid: String)
+    data class Deployed(val host: String, val uuid: String, val ed: Boolean = false)
 
     fun saved(ctx: Context): Deployed? {
         val p = ctx.getSharedPreferences("par", Context.MODE_PRIVATE)
         val h = p.getString("fan_host", null) ?: return null
         val u = p.getString("fan_uuid", null) ?: return null
-        return Deployed(h, u)
+        return Deployed(h, u, p.getInt("fan_ver", 1) >= 2)
     }
 
     fun forget(ctx: Context) {
@@ -109,8 +109,8 @@ object FanMirza {
             call("POST", "/accounts/$acc/workers/scripts/$script/subdomain", email, key, """{"enabled":true}""".toByteArray())
 
             val host = "$script.$sub.workers.dev"
-            prefs.edit().putString("fan_host", host).putString("fan_uuid", uuid).putString("fan_name", script).apply()
-            Deployed(host, uuid)
+            prefs.edit().putString("fan_host", host).putString("fan_uuid", uuid).putString("fan_name", script).putInt("fan_ver", 2).apply()
+            Deployed(host, uuid, true)
         }
 
     private val RANGES = listOf(
@@ -128,7 +128,9 @@ object FanMirza {
 
     private fun link(addr: String, d: Deployed, name: String): String {
         val h = d.host
-        return "vless://${d.uuid}@$addr:443?encryption=none&security=tls&sni=$h&type=ws&host=$h&path=%2F#" +
+        // مثل کانفیگ‌های BPB: اثر انگشت کروم، ALPN مرورگر و (برای ورکر جدید) early-data با مسیر ثابتِ مخصوص
+        val path = if (d.ed) "%2F" + d.uuid.replace("-", "").take(16) + "%3Fed%3D2560" else "%2F"
+        return "vless://${d.uuid}@$addr:443?encryption=none&security=tls&sni=$h&fp=chrome&alpn=http%2F1.1&type=ws&host=$h&path=$path#" +
             URLEncoder.encode(name, "UTF-8").replace("+", "%20")
     }
 

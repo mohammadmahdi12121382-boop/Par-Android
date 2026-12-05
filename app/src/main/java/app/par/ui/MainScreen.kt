@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -114,6 +115,14 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
             Spacer(Modifier.width(10.dp))
             T(if (fa) "میرزا" else "Mirza", 22.sp, FontWeight.Bold)
             Spacer(Modifier.weight(1f))
+            RoundBtn(Icons.Rounded.Share, size = 40) {
+                try {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Mirza", "https://github.com/mohammadmahdi12121382-boop/Par-Android/releases/latest/download/Par.apk"))
+                    android.widget.Toast.makeText(ctx, tr(fa, "لینک دانلود میرزا کپی شد", "Mirza download link copied"), android.widget.Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) { }
+            }
+            Spacer(Modifier.width(8.dp))
             LangSwitch(fa, onLang)
             Spacer(Modifier.width(8.dp))
             GlassSwitch(checked = night, onChange = onNight)
