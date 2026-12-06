@@ -288,6 +288,9 @@ object XrayConfig {
         val proxy = JSONObject(outbound.toString()).put("tag", "proxy").let { if (fragment) fragged(it) else it }
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
+            // DNS برنامه‌ها از داخل خود Xray و با DoH (TCP) از مسیر کانفیگ می‌ره؛ خیلی از سرورها UDP رو نمی‌گذرونن
+            // و بدون این، تست یوتیوب جواب می‌داد ولی برنامه‌ها هیچ سایتی رو باز نمی‌کردن.
+            .put("dns", JSONObject().put("servers", JSONArray().put("https://1.1.1.1/dns-query").put("https://8.8.8.8/dns-query")).put("queryStrategy", "UseIPv4"))
             .put("inbounds", JSONArray().put(
                 JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", port)
                     .put("protocol", "socks")
@@ -297,7 +300,10 @@ object XrayConfig {
             ))
             .put("outbounds", JSONArray().put(proxy)
                 .put(JSONObject().put("protocol", "freedom").put("tag", "direct"))
+                .put(JSONObject().put("protocol", "dns").put("tag", "dns-out"))
                 .apply { if (fragment) put(fragmentOut()) })
+            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", JSONArray()
+                .put(JSONObject().put("type", "field").put("network", "udp").put("port", "53").put("outboundTag", "dns-out"))))
             .toString()
     }
 

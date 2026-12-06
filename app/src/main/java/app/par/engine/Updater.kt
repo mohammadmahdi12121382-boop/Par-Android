@@ -145,12 +145,49 @@ object Updater {
             )
             return false
         }
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
-        ctx.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        try {
+            val pi = ctx.packageManager.packageInstaller
+            val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            params.setAppPackageName(ctx.packageName)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                params.setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+            val id = pi.createSession(params)
+            pi.openSession(id).use { sess ->
+                java.io.FileInputStream(f).use { input ->
+                    sess.openWrite("par.apk", 0, f.length()).use { out ->
+                        input.copyTo(out)
+                        sess.fsync(out)
+                    }
+                }
+                val intent = Intent(ctx, InstallReceiver::class.java).setPackage(ctx.packageName)
+                val pend = android.app.PendingIntent.getBroadcast(
+                    ctx, id, intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+                )
+                sess.commit(pend.intentSender)
+            }
+        } catch (e: Exception) {
+            // اگه نصب درون‌برنامه‌ای نشد، روش معمولی
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+            ctx.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
         return true
+    }
+}
+
+/** نتیجه‌ی نصب درون‌برنامه‌ای: اگه اندروید تأیید خواست، همون صفحه‌ی تأیید رو باز می‌کنیم. */
+class InstallReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -1)
+        if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+            confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try { if (confirm != null) ctx.startActivity(confirm) } catch (e: Exception) { }
+        }
     }
 }
