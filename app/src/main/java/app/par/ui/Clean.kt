@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -171,7 +173,7 @@ fun CleanTab(onChanged: () -> Unit) {
 @Composable
 fun FillPill(
     label: String, value: String, frac: Float,
-    trailing: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit
+    trailing: androidx.compose.ui.graphics.vector.ImageVector?, star: Boolean? = null, onStar: () -> Unit = {}, onClick: () -> Unit
 ) {
     val pal = LocalPal.current
     val f by animateFloatAsState(frac.coerceIn(0.04f, 1f), spring(dampingRatio = 0.8f, stiffness = 90f), label = "fp")
@@ -182,6 +184,14 @@ fun FillPill(
         Row(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             T(label, 15.sp, FontWeight.Medium, modifier = Modifier.weight(1f))
             T(value, 14.sp, FontWeight.Bold, Orange)
+            if (star != null) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    if (star) Icons.Rounded.Star else Icons.Rounded.StarBorder, null,
+                    tint = if (star) Orange else LocalPal.current.sub,
+                    modifier = Modifier.size(26.dp).clip(CircleShape).clickable { onStar() }.padding(2.dp)
+                )
+            }
             if (trailing != null) {
                 Spacer(Modifier.width(10.dp))
                 Icon(trailing, null, tint = Orange, modifier = Modifier.size(20.dp))

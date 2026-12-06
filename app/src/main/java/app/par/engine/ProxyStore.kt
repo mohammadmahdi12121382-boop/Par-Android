@@ -50,7 +50,7 @@ object ProxyStore {
         (0 until arr.length()).mapNotNull {
             val o = arr.getJSONObject(it)
             val n = ProxyParser.parse(o.getString("link")) ?: return@mapNotNull null
-            ProxyResult(n, o.optInt("ms", -1), o.optDouble("mbps", -1.0), o.optString("cc", ""))
+            ProxyResult(n, o.optInt("ms", -1), o.optDouble("mbps", -1.0), o.optString("cc", ""), o.optBoolean("fav", false))
         }
     } catch (e: Exception) {
         emptyList()
@@ -61,19 +61,43 @@ object ProxyStore {
         compareBy<ProxyResult>({ if (it.ms < 0) 2 else if (it.mbps > 0) 0 else 1 }, { -it.mbps }, { it.ms })
     )
 
-    /** نتیجه‌های تازه رو با ذخیره‌شده‌ها ادغام می‌کنه (فقط سالم‌ها) و بهترین‌ها رو نگه می‌داره. */
-    fun merge(ctx: Context, c: Carrier, fresh: List<ProxyResult>, keepOld: Boolean = true, tag: String = ""): List<ProxyResult> {
-        val map = LinkedHashMap<String, ProxyResult>()
-        if (keepOld) load(ctx, c, tag).forEach { map[it.node.key] = it }
-        fresh.forEach { if (it.ms >= 0) map[it.node.key] = it else map.remove(it.node.key) }
-        val out = sorted(map.values.toList()).take(KEEP)
+    private fun write(ctx: Context, c: Carrier, tag: String, list: List<ProxyResult>) {
         try {
             val arr = JSONArray()
-            out.forEach {
-                arr.put(JSONObject().put("link", it.node.link).put("ms", it.ms).put("mbps", it.mbps).put("cc", it.cc))
+            list.forEach {
+                arr.put(JSONObject().put("link", it.node.link).put("ms", it.ms).put("mbps", it.mbps).put("cc", it.cc).put("fav", it.fav))
             }
             file(ctx, c, tag).writeText(arr.toString())
         } catch (e: Exception) { }
+    }
+
+    /** نتیجه‌های تازه رو با ذخیره‌شده‌ها ادغام می‌کنه. ستاره‌دارها هیچ‌وقت پاک نمی‌شن؛ بقیه فقط سالم‌ها و بهترین‌ها. */
+    fun merge(ctx: Context, c: Carrier, fresh: List<ProxyResult>, keepOld: Boolean = true, tag: String = ""): List<ProxyResult> {
+        val old = load(ctx, c, tag)
+        val favs = old.filter { it.fav }.associateBy { it.node.key }
+        val map = LinkedHashMap<String, ProxyResult>()
+        if (keepOld) old.forEach { map[it.node.key] = it }
+        fresh.forEach {
+            val r = it.copy(fav = favs.containsKey(it.node.key))
+            if (r.ms >= 0 || r.fav) map[r.node.key] = r else map.remove(r.node.key)
+        }
+        favs.forEach { (k, v) -> if (!map.containsKey(k)) map[k] = v }
+        val all = sorted(map.values.toList())
+        val out = all.filter { it.fav } .let { f -> sorted(f + all.filter { !it.fav }.take(KEEP)) }
+        write(ctx, c, tag, out)
         return out
+    }
+
+    fun toggleFav(ctx: Context, c: Carrier, key: String, tag: String = ""): List<ProxyResult> {
+        val l = load(ctx, c, tag).map { if (it.node.key == key) it.copy(fav = !it.fav) else it }
+        write(ctx, c, tag, l)
+        return sorted(l)
+    }
+
+    /** keepFav=true: فقط ستاره‌نخورده‌ها پاک می‌شن؛ false: کل لیست این بخش */
+    fun clear(ctx: Context, c: Carrier, keepFav: Boolean, tag: String = ""): List<ProxyResult> {
+        val l = if (keepFav) load(ctx, c, tag).filter { it.fav } else emptyList()
+        write(ctx, c, tag, l)
+        return sorted(l)
     }
 }

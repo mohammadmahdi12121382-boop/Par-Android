@@ -12,7 +12,7 @@ import java.net.Proxy
 import java.net.URL
 
 /** ms: -2 هنوز تست نشده ، -1 نشد */
-data class ProxyResult(val node: ProxyNode, val ms: Int, val mbps: Double = -1.0, val cc: String = "") {
+data class ProxyResult(val node: ProxyNode, val ms: Int, val mbps: Double = -1.0, val cc: String = "", val fav: Boolean = false) {
     /** پرچم کشور خروجی (ایموجی) */
     val flag: String get() = if (cc.length == 2) String(Character.toChars(0x1F1E6 + (cc[0].uppercaseChar() - 'A'))) + String(Character.toChars(0x1F1E6 + (cc[1].uppercaseChar() - 'A'))) else ""
 }

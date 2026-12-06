@@ -43,6 +43,14 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import app.par.engine.Shadowmere
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -93,8 +101,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack: () -> Unit) {
-    val special = fan || warp
+private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow: Boolean = false, onBack: () -> Unit) {
+    val special = fan || warp || shadow
+    val accentC = if (warp) Color(0xFFFFB020) else if (shadow) Color(0xFF4DA3FF) else FanRed
     val ctx = LocalContext.current
     val fa = LocalFa.current
     val pal = LocalPal.current
@@ -107,6 +116,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
     val rows = remember { mutableStateListOf<ProxyResult>() }
     var saved by remember { mutableStateOf(ProxyStore.sorted(ProxyStore.load(ctx, carrier, tag))) }
     var ytMs by remember { mutableIntStateOf(-3) }
+    var scc by remember { mutableStateOf(prefs.getString("shadow_cc", "") ?: "") }
     var starting by remember { mutableStateOf(false) }
     var stat by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<ProxyNode?>(null) }
@@ -196,7 +206,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
             }
             rows.clear()
             phase = 0
-            val best = saved.firstOrNull { it.ms >= 0 }
+            val best = saved.firstOrNull { it.ms >= 0 && (!shadow || scc.isEmpty() || it.cc == scc) }
             if (best != null) connectOrAsk(best.node)
             else Toast.makeText(ctx, tr(fa, "هیچ کانفیگی یوتیوب رو باز نکرد", "No config could open YouTube"), Toast.LENGTH_LONG).show()
         }
@@ -215,6 +225,19 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
         }
     }
 
+    fun shadowSearch() {
+        scope.launch {
+            stat = tr(fa, "در حال گرفتن کانفیگ از شادومیر…", "Fetching from Shadowmere…")
+            val nodes = Shadowmere.fetch(scc)
+            if (nodes.isEmpty()) {
+                stat = tr(fa, "از شادومیر چیزی نیامد (${Shadowmere.lastError.ifEmpty { "لیست خالی" }})", "Nothing from Shadowmere (${Shadowmere.lastError.ifEmpty { "empty list" }})")
+            } else { stat = ""; run(false, nodes) }
+        }
+    }
+
+    fun refreshSaved() { saved = ProxyStore.sorted(ProxyStore.load(ctx, carrier, tag)) }
+    val listAll = if (shadow && scc.isNotEmpty()) saved.filter { it.cc.isEmpty() || it.cc == scc } else saved
+
     val doneCount = rows.count { it.ms != -2 }
     val prog = if (rows.isEmpty()) 0f else doneCount / rows.size.toFloat()
     val orbState = when {
@@ -222,7 +245,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
         busy || starting -> 1
         else -> 0
     }
-    val best = saved.firstOrNull { it.ms >= 0 }
+    val best = listAll.firstOrNull { it.ms >= 0 }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val cr = crash
@@ -248,7 +271,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RoundBtn(Icons.Rounded.ArrowBack, size = 44, bg = pal.card, tint = Orange) { onBack() }
             Spacer(Modifier.width(12.dp))
-            T(if (fan) tr(fa, "فن میرزا", "Mirza Fan") else if (warp) tr(fa, "وارپ", "WARP") else tr(fa, "حالت سریع", "Fast mode"), 18.sp, FontWeight.Bold)
+            T(if (fan) tr(fa, "فن میرزا", "Mirza Fan") else if (warp) tr(fa, "وارپ", "WARP") else if (shadow) tr(fa, "شادومیر", "Shadowmere") else tr(fa, "حالت سریع", "Fast mode"), 18.sp, FontWeight.Bold)
         }
         if (fan) FanCard(busy) { nodes -> run(false, nodes) }
 
@@ -261,16 +284,18 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
                     best != null -> connectOrAsk(best.node)
                     fan -> {}
                     warp -> warpSearch()
+                    shadow -> shadowSearch()
                     else -> run(true)
                 }
             }
             if (special) {
                 Tile(
                     Modifier.fillMaxWidth(), RoundedCornerShape(40.dp),
-                    brush = Brush.verticalGradient(listOf(if (warp) Color(0xFF3A2A10) else Color(0xFF3A1416), Color(0xFF15161A))), pad = 4
+                    brush = Brush.verticalGradient(listOf(if (warp) Color(0xFF3A2A10) else if (shadow) Color(0xFF12283F) else Color(0xFF3A1416), Color(0xFF15161A))), pad = 4
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         if (warp) ConnectOrb(orbState, Color(0xFFFFB020), Color(0xFFE58A00), Color(0xFFFFE2A8)) { tap() }
+                        else if (shadow) ConnectOrb(orbState, Color(0xFF4DA3FF), Color(0xFF2A6FC4), Color(0xFFB8D9FF)) { tap() }
                         else ConnectOrb(orbState, FanRed, FanRedDeep, Color(0xFFFF9A8F)) { tap() }
                     }
                 }
@@ -322,6 +347,23 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
             }
         }
 
+        if (shadow) Pop(2) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val opts = listOf("") + Shadowmere.COUNTRIES
+                opts.forEach { c ->
+                    val sel = scc == c
+                    Box(
+                        Modifier.clip(CircleShape).background(if (sel) accentC else pal.card)
+                            .clickable { if (!busy) { scc = c; prefs.edit().putString("shadow_cc", c).apply() } }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        val flag = if (c.isEmpty()) "\uD83C\uDF10" else String(Character.toChars(0x1F1E6 + (c[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (c[1] - 'A')))
+                        T(if (c.isEmpty()) flag + " " + tr(fa, "همه", "All") else "$flag $c", 13.sp, FontWeight.SemiBold, if (sel) Color.White else pal.sub)
+                    }
+                }
+            }
+        }
+
         Pop(2) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (special) Spacer(Modifier.weight(1f)) else Box(Modifier.weight(1f)) {
@@ -332,16 +374,26 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
                     )
                 }
                 if (saved.isNotEmpty()) {
+                    if (saved.any { it.fav }) {
+                        RoundBtn(Icons.Rounded.DeleteForever, size = 44, bg = pal.card, tint = Bad, enabled = !busy) {
+                            saved = ProxyStore.clear(ctx, carrier, false, tag)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    RoundBtn(Icons.Rounded.Delete, size = 44, bg = pal.card, tint = Bad, enabled = !busy) {
+                        saved = ProxyStore.clear(ctx, carrier, true, tag)
+                    }
+                    Spacer(Modifier.width(8.dp))
                     RoundBtn(Icons.Rounded.Refresh, size = 44, bg = pal.card, tint = Orange, enabled = !busy) { run(false) }
                     Spacer(Modifier.width(8.dp))
                 }
-                if (!fan) RoundBtn(Icons.Rounded.Search, size = 44, enabled = !busy) { if (warp) warpSearch() else run(true) }
+                if (!fan) RoundBtn(Icons.Rounded.Search, size = 44, enabled = !busy) { if (warp) warpSearch() else if (shadow) shadowSearch() else run(true) }
             }
         }
 
         val shown: List<ProxyResult> =
             if (busy && rows.isNotEmpty()) ProxyStore.sorted(rows.toList()).filter { it.ms != -1 }.take(12)
-            else saved.take(15)
+            else listAll.take(15)
         if (special) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 shown.chunked(2).forEachIndexed { ri, pair ->
@@ -357,6 +409,11 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             T((if (r.ms >= 0) (r.flag.ifEmpty { "\uD83C\uDF10" }) + "  " else "") + r.node.name.substringAfter("· ", "").ifEmpty { tr(fa, "دامنه", "Domain") }.take(15), 11.sp, FontWeight.Medium, pal.sub, Modifier.weight(1f))
                                             if (isActive) Icon(Icons.Rounded.Check, null, tint = Good, modifier = Modifier.size(16.dp))
+                                            if (r.ms >= 0 || r.fav) Icon(
+                                                if (r.fav) Icons.Rounded.Star else Icons.Rounded.StarBorder, null,
+                                                tint = if (r.fav) accentC else pal.sub,
+                                                modifier = Modifier.size(24.dp).clip(CircleShape).clickable { saved = ProxyStore.toggleFav(ctx, carrier, r.node.key, tag) }.padding(2.dp)
+                                            )
                                         }
                                         Spacer(Modifier.height(4.dp))
                                         T(
@@ -366,7 +423,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
                                                 r.ms == -2 -> "…"
                                                 else -> "✕"
                                             },
-                                            17.sp, FontWeight.Bold, (if (warp) Color(0xFFFFB020) else FanRed)
+                                            17.sp, FontWeight.Bold, accentC
                                         )
                                     }
                                 }
@@ -393,7 +450,9 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, onBack
                             r.ms >= 0 -> 0.25f
                             else -> 0.1f
                         },
-                        trailing = if (active == r.node.name) Icons.Rounded.Check else null
+                        trailing = if (active == r.node.name) Icons.Rounded.Check else null,
+                        star = if (r.ms >= 0 || r.fav) r.fav else null,
+                        onStar = { saved = ProxyStore.toggleFav(ctx, carrier, r.node.key, tag) }
                     ) { if (r.ms >= 0 && !busy) connectOrAsk(r.node) }
                 }
             }
@@ -506,6 +565,7 @@ fun BypassTab() {
             2 -> ConnectPage("fan", true) { page = 0 }
             3 -> ConnectPage("warp", false, true) { page = 0 }
             4 -> TorPage { page = 0 }
+            5 -> ConnectPage("shadow", false, false, true) { page = 0 }
             else -> Box(
                 Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(36.dp))
             ) {
@@ -518,14 +578,20 @@ fun BypassTab() {
                         Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color(0xCC000000))
                     )
                 )
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Pop(0, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, tr(fa, "حالت سریع", "Fast mode")) { page = 1 } }
-                    Pop(1, Modifier.weight(1f)) { AppIcon(Icons.Rounded.AutoAwesome, tr(fa, "فن میرزا", "Mirza Fan")) { page = 2 } }
-                    Pop(2, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Cloud, tr(fa, "وارپ", "WARP")) { page = 3 } }
-                    Pop(3, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Security, tr(fa, "تور", "Tor")) { page = 4 } }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pop(0, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, tr(fa, "حالت سریع", "Fast mode")) { page = 1 } }
+                        Pop(1, Modifier.weight(1f)) { AppIcon(Icons.Rounded.AutoAwesome, tr(fa, "فن میرزا", "Mirza Fan")) { page = 2 } }
+                        Pop(2, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Cloud, tr(fa, "وارپ", "WARP")) { page = 3 } }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pop(3, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Security, tr(fa, "تور", "Tor")) { page = 4 } }
+                        Pop(4, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Public, tr(fa, "شادومیر", "Shadowmere")) { page = 5 } }
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
