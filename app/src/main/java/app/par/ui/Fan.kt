@@ -169,7 +169,7 @@ fun FanCard(busy: Boolean, onNodes: (List<ProxyNode>) -> Unit) {
 }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, hint: String, password: Boolean, type: KeyboardType) {
+internal fun Field(value: String, onChange: (String) -> Unit, hint: String, password: Boolean, type: KeyboardType) {
     val pal = LocalPal.current
     Box(
         Modifier.fillMaxWidth().height(50.dp).clip(CircleShape).background(pal.card2).padding(horizontal = 18.dp),

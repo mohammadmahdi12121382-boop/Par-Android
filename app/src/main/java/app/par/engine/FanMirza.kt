@@ -34,7 +34,7 @@ object FanMirza {
         ctx.getSharedPreferences("par", Context.MODE_PRIVATE).edit().remove("fan_host").remove("fan_uuid").remove("fan_name").apply()
     }
 
-    private fun call(
+    internal fun call(
         method: String, path: String, email: String, key: String,
         body: ByteArray? = null, contentType: String = "application/json"
     ): JSONObject {

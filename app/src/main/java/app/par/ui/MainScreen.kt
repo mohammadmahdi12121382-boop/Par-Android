@@ -30,6 +30,10 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.foundation.clickable
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +82,9 @@ fun ParApp() {
     ) {
         Box(Modifier.fillMaxSize()) {
             ParBackground()
+            val regSt by app.par.engine.Registry.status.collectAsState()
+            LaunchedEffect(Unit) { app.par.engine.Registry.init(ctx); app.par.engine.Registry.check(ctx, true) }
+            if (regSt == "pending" || regSt == "blocked") LockScreen() else
             MainContent(
                 night = night,
                 onNight = { night = it; prefs.edit().putBoolean("night", it).apply() },
@@ -98,7 +105,11 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
         mem = Booster.mem(ctx)
         storage = Booster.storage()
     }
-    OnResume { refresh() }
+    var showDev by remember { mutableStateOf(false) }
+    var taps by remember { mutableIntStateOf(0) }
+    var lastTap by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val rscope = androidx.compose.runtime.rememberCoroutineScope()
+    OnResume { refresh(); rscope.launch { app.par.engine.Registry.check(ctx) } }
     LaunchedEffect(Unit) { Updater.check(ctx) }
 
     val score by animateIntAsState(Booster.score(mem, storage), tween(900), label = "score")
@@ -111,7 +122,12 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
     ) {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            LogoMark(40)
+            Box(Modifier.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                val now = System.currentTimeMillis()
+                taps = if (now - lastTap < 1500) taps + 1 else 1
+                lastTap = now
+                if (taps >= 7) { taps = 0; showDev = true }
+            }) { LogoMark(40) }
             Spacer(Modifier.width(10.dp))
             T(if (fa) "میرزا" else "Mirza", 22.sp, FontWeight.Bold)
             Spacer(Modifier.weight(1f))
@@ -131,7 +147,7 @@ private fun MainContent(night: Boolean, onNight: (Boolean) -> Unit, fa: Boolean,
         Spacer(Modifier.height(16.dp))
         UpdateBanner()
 
-        AnimatedContent(
+        if (showDev) Box(Modifier.fillMaxWidth().weight(1f)) { DevPanel { showDev = false } } else AnimatedContent(
             targetState = tab,
             transitionSpec = {
                 (fadeIn(tween(320)) + slideInVertically(tween(320)) { it / 12 }) togetherWith fadeOut(tween(140))
