@@ -23,6 +23,8 @@ object AetherRunner : Tunnel {
     @Volatile var mode = 0
 
     private var proc: Process? = null
+    private val ring = java.util.ArrayDeque<String>()
+    override fun logText(): String = synchronized(ring) { ring.joinToString("\n") }
 
     fun port() = if (mode == 1) PORT_PSI else PORT_WARP
     fun isAetherPort(p: Int) = p == PORT_WARP || p == PORT_PSI
@@ -43,6 +45,7 @@ object AetherRunner : Tunnel {
         stop()
         progress.value = 0
         last.value = ""
+        synchronized(ring) { ring.clear() }
         try {
             if (!available(ctx)) { last.value = "libaether.so missing"; return false }
             val lib = ctx.applicationInfo.nativeLibraryDir
@@ -66,7 +69,7 @@ object AetherRunner : Tunnel {
                 try {
                     p.inputStream.bufferedReader().forEachLine { l ->
                         val c = ansi.replace(l, "").trim()
-                        if (c.isNotEmpty()) last.value = c.takeLast(120)
+                        if (c.isNotEmpty()) { last.value = c.takeLast(120); synchronized(ring) { ring.add(c.takeLast(300)); while (ring.size > 80) ring.removeFirst() } }
                     }
                 } catch (e: Exception) { }
             }.start()

@@ -719,11 +719,17 @@ private fun TorPage(tun: app.par.engine.Tunnel, name: String, title: String, aet
                 }
             }
         }
-        Box(Modifier.heightIn(min = 26.dp).padding(horizontal = 12.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.heightIn(min = 26.dp).padding(horizontal = 12.dp).fillMaxWidth().clickable {
+            try {
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("log", tun.logText()))
+                Toast.makeText(ctx, tr(fa, "گزارش کپی شد", "Log copied"), Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { }
+        }, contentAlignment = Alignment.Center) {
             T(
                 when {
                     orbState == 2 -> tr(fa, "وصل است", "Connected")
-                    starting -> num(fa, pct) + "٪  " + line.take(40)
+                    starting -> num(fa, pct) + "٪  " + line.take(90)
                     err.isNotEmpty() -> err
                     else -> tr(fa, "برای وصل شدن لمس کن", "Tap to connect")
                 },

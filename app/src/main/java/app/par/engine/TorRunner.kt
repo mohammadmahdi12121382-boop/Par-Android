@@ -17,6 +17,7 @@ interface Tunnel {
     fun start(ctx: Context): Boolean
     fun stop()
     fun outbound(): JSONObject
+    fun logText(): String = last.value
 }
 
 object TorRunner : Tunnel {
