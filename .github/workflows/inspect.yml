@@ -6,8 +6,10 @@ jobs:
     steps:
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh api repos/CluvexStudio/Aether/releases/latest --jq '.tag_name, (.assets[]|.name+" "+(.size|tostring)+" "+.browser_download_url)'
-          URL=$(gh api repos/CluvexStudio/Aether/releases/latest --jq '[.assets[]|select(.name|test("x86_64";"i") and test("linux";"i"))][0].browser_download_url')
-          echo "URL=$URL"
-          mkdir a && cd a && curl -fsSL -o x.pkg "$URL" && ls -la && (tar xf x.pkg 2>/dev/null || unzip -q x.pkg 2>/dev/null || true); ls -la; B=$(find . -type f -name 'aether*' ! -name '*.pkg' | head -1); chmod +x $B; echo BIN=$B; file $B; $B help 2>&1 | head -120; $B --help 2>&1 | head -150
-          gh api repos/CluvexStudio/Aether/contents/README.md --jq .content | base64 -d | head -250
+          mkdir a && cd a
+          curl -fsSL -o x.tgz https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-linux-x86_64-musl.tar.gz
+          tar xf x.tgz; ls -la . pt
+          ./aether help 2>&1 | head -250
+          curl -fsSL -o an.tgz https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-android-arm64.tar.gz
+          mkdir an && tar xf an.tgz -C an && ls -laR an | head -40; file an/aether || true
+          gh api repos/CluvexStudio/Aether/contents/Docs/DOCS.en.md --jq .content | base64 -d 2>/dev/null | grep -n -i -A12 "android\|termux\|psiphon\|PattNG\|non-interactive\|AETHER_" | head -150
