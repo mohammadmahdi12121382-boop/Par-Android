@@ -9,7 +9,4 @@ jobs:
           mkdir a && cd a
           curl -fsSL -o x.tgz https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-linux-x86_64-musl.tar.gz
           tar xf x.tgz; ls -la . pt
-          ./aether help 2>&1 | head -250
-          curl -fsSL -o an.tgz https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-android-arm64.tar.gz
-          mkdir an && tar xf an.tgz -C an && ls -laR an | head -40; file an/aether || true
-          gh api repos/CluvexStudio/Aether/contents/Docs/DOCS.en.md --jq .content | base64 -d 2>/dev/null | grep -n -i -A12 "android\|termux\|psiphon\|PattNG\|non-interactive\|AETHER_" | head -150
+          ./aether help 2>&1 | grep -n -i -B1 -A6 "psiphon\|--config\|--register\|--state\|data-dir\|--yes\|interactive\|--quiet\|--log"
