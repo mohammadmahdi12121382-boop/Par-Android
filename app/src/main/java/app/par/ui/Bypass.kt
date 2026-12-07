@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Public
@@ -564,7 +565,8 @@ fun BypassTab() {
             1 -> ConnectPage("", false) { page = 0 }
             2 -> ConnectPage("fan", true) { page = 0 }
             3 -> ConnectPage("warp", false, true) { page = 0 }
-            4 -> TorPage { page = 0 }
+            4 -> TorPage(TorRunner, "Tor", tr(fa, "تور", "Tor")) { page = 0 }
+            6 -> TorPage(app.par.engine.AetherRunner, "Aether", "Aether", true) { page = 0 }
             5 -> ConnectPage("shadow", false, false, true) { page = 0 }
             else -> Box(
                 Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(36.dp))
@@ -590,7 +592,7 @@ fun BypassTab() {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pop(3, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Security, tr(fa, "تور", "Tor")) { page = 4 } }
                         Pop(4, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Public, tr(fa, "شادومیر", "Shadowmere")) { page = 5 } }
-                        Spacer(Modifier.weight(1f))
+                        Pop(5, Modifier.weight(1f)) { AppIcon(Icons.Rounded.VpnLock, tr(fa, "اتر", "Aether")) { page = 6 } }
                     }
                 }
             }
@@ -648,29 +650,29 @@ private fun FragmentRow() {
 
 /** «تور» با پل Snowflake؛ همه‌چیز داخل برنامه، بدون اپ دیگه */
 @Composable
-private fun TorPage(onBack: () -> Unit) {
+private fun TorPage(tun: app.par.engine.Tunnel, name: String, title: String, aether: Boolean = false, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val fa = LocalFa.current
     val pal = LocalPal.current
     val scope = rememberCoroutineScope()
     val active by ParProxyService.active.collectAsState()
-    val pct by TorRunner.progress.collectAsState()
-    val line by TorRunner.last.collectAsState()
+    val pct by tun.progress.collectAsState()
+    val line by tun.last.collectAsState()
     var starting by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
-    val orbState = if (active == "Tor") 2 else if (starting) 1 else 0
+    val orbState = if (active == name) 2 else if (starting) 1 else 0
     val purple = Color(0xFF8E5AB5)
 
     fun go() {
         err = ""
         starting = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { TorRunner.start(ctx) }
+            val ok = withContext(Dispatchers.IO) { tun.start(ctx) }
             if (ok) {
-                ParProxyService.start(ctx, "Tor", TorRunner.outbound().toString())
+                ParProxyService.start(ctx, name, tun.outbound().toString())
                 delay(2500)
                 if (ParProxyService.active.value == null) err = tr(fa, "VPN بالا نیامد", "VPN did not start")
-            } else err = tr(fa, "وصل نشد", "Could not connect") + ": " + TorRunner.last.value
+            } else err = tr(fa, "وصل نشد", "Could not connect") + ": " + tun.last.value
             starting = false
         }
     }
@@ -683,7 +685,20 @@ private fun TorPage(onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RoundBtn(Icons.Rounded.ArrowBack, size = 44, bg = pal.card, tint = Orange) { onBack() }
             Spacer(Modifier.width(12.dp))
-            T(tr(fa, "تور", "Tor"), 18.sp, FontWeight.Bold)
+            T(title, 18.sp, FontWeight.Bold)
+        }
+        if (aether) {
+            var m by remember { mutableIntStateOf(app.par.engine.AetherRunner.mode) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(tr(fa, "وارپ", "WARP"), tr(fa, "وارپ + سایفون", "WARP + Psiphon")).forEachIndexed { i, lbl ->
+                    val sel = m == i
+                    Box(
+                        Modifier.weight(1f).clip(CircleShape).background(if (sel) Orange else pal.card)
+                            .clickable { if (orbState == 0) { m = i; app.par.engine.AetherRunner.mode = i } }.padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) { T(lbl, 13.sp, FontWeight.SemiBold, if (sel) Color.White else pal.sub) }
+                }
+            }
         }
         Pop(0) {
             Tile(
@@ -693,7 +708,7 @@ private fun TorPage(onBack: () -> Unit) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     ConnectOrb(orbState, purple, Color(0xFF5E3A80), Color(0xFFD3B4EE)) {
                         when (orbState) {
-                            2 -> { ParProxyService.stop(ctx); TorRunner.stop() }
+                            2 -> { ParProxyService.stop(ctx); tun.stop() }
                             1 -> {}
                             else -> {
                                 val i = VpnService.prepare(ctx)
@@ -717,7 +732,9 @@ private fun TorPage(onBack: () -> Unit) {
         }
         if (starting) Bar(pct / 100f, Modifier.padding(horizontal = 40.dp))
         InfoRow(
-            "", tr(fa, "از پل Snowflake استفاده می‌کند. بار اول ممکن است تا دو دقیقه طول بکشد و سرعتش از بقیه‌ی روش‌ها کمتر است؛ در عوض سخت‌تر از همه بسته می‌شود.",
+            "", if (aether) tr(fa, "هسته‌ی Aether (همان PattNG): WARP روی MASQUE که شبیه ترافیک عادی وب است. «وارپ + سایفون» ترافیک را از WARP و بعد سایفون رد می‌کند. بار اول پیدا کردن مسیر ممکن است تا چند دقیقه طول بکشد.",
+                "Aether core (same as PattNG): WARP over MASQUE that looks like ordinary web traffic. \"WARP + Psiphon\" chains traffic through WARP then Psiphon. The first route search can take a few minutes.")
+            else tr(fa, "از پل Snowflake استفاده می‌کند. بار اول ممکن است تا دو دقیقه طول بکشد و سرعتش از بقیه‌ی روش‌ها کمتر است؛ در عوض سخت‌تر از همه بسته می‌شود.",
                 "Uses Snowflake bridges. First connect may take up to two minutes and it is slower than other methods, but it is the hardest to block.")
         )
     }

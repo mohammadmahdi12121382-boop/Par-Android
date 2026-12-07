@@ -280,7 +280,7 @@ object XrayConfig {
 
     private fun isTor(o: JSONObject): Boolean = try {
         o.optString("protocol") == "socks" &&
-            o.getJSONObject("settings").getJSONArray("servers").getJSONObject(0).optInt("port") == TorRunner.SOCKS
+            o.getJSONObject("settings").getJSONArray("servers").getJSONObject(0).optInt("port").let { it == TorRunner.SOCKS || AetherRunner.isAetherPort(it) }
     } catch (e: Exception) { false }
 
     fun single(outbound: JSONObject, port: Int, fragment: Boolean = false): String {

@@ -11,16 +11,24 @@ import java.io.File
  * «تور» با پل Snowflake: خود IPtProxy پل رو بالا میاره و tor (libtor.so) رو به‌صورت یه پردازش جدا اجرا می‌کنیم.
  * خروجی یه SOCKS محلیه که به Xray وصل می‌شه.
  */
-object TorRunner {
+interface Tunnel {
+    val progress: MutableStateFlow<Int>
+    val last: MutableStateFlow<String>
+    fun start(ctx: Context): Boolean
+    fun stop()
+    fun outbound(): JSONObject
+}
+
+object TorRunner : Tunnel {
     const val SOCKS = 19050
-    val progress = MutableStateFlow(0)
-    val last = MutableStateFlow("")
+    override val progress = MutableStateFlow(0)
+    override val last = MutableStateFlow("")
 
     private var proc: Process? = null
     private var ctl: Controller? = null
     @Volatile private var failedLine = ""
 
-    fun outbound(): JSONObject = JSONObject().put("protocol", "socks").put(
+    override fun outbound(): JSONObject = JSONObject().put("protocol", "socks").put(
         "settings", JSONObject().put("servers", JSONArray().put(JSONObject().put("address", "127.0.0.1").put("port", SOCKS)))
     )
 
@@ -28,7 +36,7 @@ object TorRunner {
 
     /** true = تور کامل (۱۰۰٪) بالا اومد. روی ترد IO صدا بزن؛ تا ۱۵۰ ثانیه صبر می‌کنه. */
     @Synchronized
-    fun start(ctx: Context): Boolean {
+    override fun start(ctx: Context): Boolean {
         stop()
         progress.value = 0
         last.value = ""
@@ -89,7 +97,7 @@ object TorRunner {
     }
 
     @Synchronized
-    fun stop() {
+    override fun stop() {
         try { proc?.destroy() } catch (e: Exception) { }
         proc = null
         try { ctl?.stop("snowflake") } catch (e: Throwable) { }
