@@ -87,6 +87,7 @@ import app.par.engine.CrashLog
 import app.par.engine.ParProxyService
 import app.par.engine.ProxyNode
 import app.par.engine.Tweaks
+import app.par.engine.ProxyParser
 import app.par.engine.TorRunner
 import app.par.engine.ProxyResult
 import app.par.engine.ProxyStore
