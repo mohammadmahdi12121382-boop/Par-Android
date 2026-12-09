@@ -72,7 +72,6 @@ object ProxyParser {
             link.startsWith("vless://") -> vless(link)
             link.startsWith("trojan://") -> trojan(link)
             link.startsWith("ss://") -> ss(link)
-            link.startsWith("warp://") -> warp(link)
             else -> null
         }
     } catch (e: Exception) {
@@ -201,33 +200,6 @@ object ProxyParser {
         return ProxyNode(name.ifEmpty { "$host:$port" }, "trojan", host, port, link, out)
     }
 
-    private fun warp(link: String): ProxyNode? {
-        val rest = link.removePrefix("warp://")
-        val name = dec(rest.substringAfter('#', ""))
-        val noFrag = rest.substringBefore('#')
-        val main = noFrag.substringBefore('?')
-        val q = query(noFrag.substringAfter('?', ""))
-        val at = main.lastIndexOf('@')
-        if (at < 0) return null
-        val priv = dec(main.substring(0, at))
-        val (host, port) = hostPort(main.substring(at + 1)) ?: return null
-        val pub = q["pub"] ?: return null
-        val addr = JSONArray()
-        q["a4"]?.takeIf { it.isNotEmpty() }?.let { addr.put("$it/32") }
-        q["a6"]?.takeIf { it.isNotEmpty() }?.let { addr.put("$it/128") }
-        if (addr.length() == 0) return null
-        val st = JSONObject().put("secretKey", priv).put("address", addr).put("mtu", 1280)
-            .put("peers", JSONArray().put(
-                JSONObject().put("publicKey", pub)
-                    .put("allowedIPs", JSONArray().put("0.0.0.0/0").put("::/0"))
-                    .put("endpoint", "$host:$port")
-            ))
-        val res = (q["res"] ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
-        if (res.size == 3) st.put("reserved", JSONArray(res))
-        val out = JSONObject().put("protocol", "wireguard").put("settings", st)
-        return ProxyNode(name.ifEmpty { "WARP $host:$port" }, "warp", host, port, link, out)
-    }
-
     private fun ss(link: String): ProxyNode? {
         val rest = link.removePrefix("ss://")
         if (rest.contains("plugin=")) return null
@@ -278,13 +250,7 @@ object XrayConfig {
         return o
     }
 
-    private fun isTor(o: JSONObject): Boolean = try {
-        o.optString("protocol") == "socks" &&
-            o.getJSONObject("settings").getJSONArray("servers").getJSONObject(0).optInt("port").let { it == TorRunner.SOCKS || AetherRunner.isAetherPort(it) }
-    } catch (e: Exception) { false }
-
     fun single(outbound: JSONObject, port: Int, fragment: Boolean = false): String {
-        if (isTor(outbound)) return torSingle(outbound, port)
         val proxy = JSONObject(outbound.toString()).put("tag", "proxy").let { if (fragment) fragged(it) else it }
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
@@ -304,28 +270,6 @@ object XrayConfig {
                 .apply { if (fragment) put(fragmentOut()) })
             .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", JSONArray()
                 .put(JSONObject().put("type", "field").put("network", "udp").put("port", "53").put("outboundTag", "dns-out"))))
-            .toString()
-    }
-
-    /** تور فقط TCP رو می‌شناسه: DNS رو خود Xray با DoH از داخل تور می‌پرسه و بقیه‌ی UDP بسته می‌شه. */
-    private fun torSingle(outbound: JSONObject, port: Int): String {
-        val proxy = JSONObject(outbound.toString()).put("tag", "proxy")
-        return JSONObject()
-            .put("log", JSONObject().put("loglevel", "warning"))
-            .put("dns", JSONObject().put("servers", JSONArray().put("https://1.1.1.1/dns-query")).put("queryStrategy", "UseIPv4"))
-            .put("inbounds", JSONArray().put(
-                JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", port)
-                    .put("protocol", "socks")
-                    .put("settings", JSONObject().put("auth", "noauth").put("udp", true).put("ip", "127.0.0.1"))
-                    .put("sniffing", JSONObject().put("enabled", true)
-                        .put("destOverride", JSONArray().put("http").put("tls")))
-            ))
-            .put("outbounds", JSONArray().put(proxy)
-                .put(JSONObject().put("protocol", "dns").put("tag", "dns-out"))
-                .put(JSONObject().put("protocol", "blackhole").put("tag", "block")))
-            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", JSONArray()
-                .put(JSONObject().put("type", "field").put("network", "udp").put("port", "53").put("outboundTag", "dns-out"))
-                .put(JSONObject().put("type", "field").put("network", "udp").put("outboundTag", "block"))))
             .toString()
     }
 

@@ -88,7 +88,6 @@ import app.par.engine.ParProxyService
 import app.par.engine.ProxyNode
 import app.par.engine.Tweaks
 import app.par.engine.ProxyParser
-import app.par.engine.TorRunner
 import app.par.engine.ProxyResult
 import app.par.engine.ProxyStore
 import app.par.engine.ProxyTester
@@ -103,9 +102,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow: Boolean = false, zeus: Boolean = false, onBack: () -> Unit) {
-    val special = fan || warp || shadow || zeus
-    val accentC = if (warp) Color(0xFFFFB020) else if (shadow) Color(0xFF4DA3FF) else if (zeus) Color(0xFFB57BFF) else FanRed
+private fun ConnectPage(tag: String, fan: Boolean, shadow: Boolean = false, onBack: () -> Unit) {
+    val special = fan || shadow
+    val accentC = if (shadow) Color(0xFF4DA3FF) else FanRed
     val ctx = LocalContext.current
     val fa = LocalFa.current
     val pal = LocalPal.current
@@ -118,9 +117,6 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
     val rows = remember { mutableStateListOf<ProxyResult>() }
     var saved by remember { mutableStateOf(ProxyStore.sorted(ProxyStore.load(ctx, carrier, tag))) }
     var ytMs by remember { mutableIntStateOf(-3) }
-    var zSub by remember { mutableStateOf(prefs.getString("zeus_sub", "") ?: "") }
-    var zPanel by remember { mutableStateOf(prefs.getString("zeus_panel", "") ?: "") }
-    var showPanel by remember { mutableStateOf(false) }
     var scc by remember { mutableStateOf(prefs.getString("shadow_cc", "") ?: "") }
     var starting by remember { mutableStateOf(false) }
     var stat by remember { mutableStateOf("") }
@@ -189,7 +185,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
             rows.addAll(nodes.map { ProxyResult(it, -2) })
             phase = 2
             val slow = c == Carrier.TCI || c == Carrier.OTHER
-            val res = ProxyTester.testAll(ctx, nodes, batch = if (warp) 12 else if (slow) 16 else 24, timeoutMs = if (warp) 9000 else if (slow) 8000 else 5000) { r ->
+            val res = ProxyTester.testAll(ctx, nodes, batch = if (slow) 16 else 24, timeoutMs = if (slow) 8000 else 5000) { r ->
                 val i = rows.indexOfFirst { it.node.key == r.node.key }
                 if (i >= 0) rows[i] = r
             }
@@ -217,39 +213,6 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
         }
     }
 
-    fun warpSearch() {
-        scope.launch {
-            stat = tr(fa, "در حال ساخت حساب وارپ…", "Creating WARP account…")
-            try {
-                val a = withContext(Dispatchers.IO) { app.par.engine.Warp.account(ctx) }
-                stat = ""
-                run(false, app.par.engine.Warp.candidates(a))
-            } catch (e: Exception) {
-                stat = tr(fa, "ساخت حساب وارپ نشد (${(e.message ?: "").take(60)})", "Could not create a WARP account (${(e.message ?: "").take(60)})")
-            }
-        }
-    }
-
-    fun zeusSearch() {
-        scope.launch {
-            val u = zSub.trim()
-            if (!u.startsWith("http")) { stat = tr(fa, "لینک اشتراک را بنویس", "Enter the subscription link"); return@launch }
-            prefs.edit().putString("zeus_sub", u).apply()
-            stat = tr(fa, "در حال گرفتن اشتراک…", "Fetching subscription…")
-            val nodes = withContext(Dispatchers.IO) {
-                try {
-                    val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
-                    c.connectTimeout = 12000; c.readTimeout = 15000
-                    c.setRequestProperty("User-Agent", "v2rayNG/1.8.0")
-                    val t = c.inputStream.bufferedReader().readText()
-                    ProxyParser.parseList(t).take(96)
-                } catch (e: Exception) { emptyList() }
-            }
-            if (nodes.isEmpty()) stat = tr(fa, "از این لینک کانفیگی نیامد", "No configs came from this link")
-            else { stat = ""; run(false, nodes) }
-        }
-    }
-
     fun shadowSearch() {
         scope.launch {
             stat = tr(fa, "در حال گرفتن کانفیگ از شادومیر…", "Fetching from Shadowmere…")
@@ -270,7 +233,6 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
         busy || starting -> 1
         else -> 0
     }
-    if (showPanel) ZeusPanelDialog(zPanel) { showPanel = false }
     val best = listAll.firstOrNull { it.ms >= 0 }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -297,7 +259,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RoundBtn(Icons.Rounded.ArrowBack, size = 44, bg = pal.card, tint = Orange) { onBack() }
             Spacer(Modifier.width(12.dp))
-            T(if (fan) tr(fa, "فن میرزا", "Mirza Fan") else if (warp) tr(fa, "وارپ", "WARP") else if (shadow) tr(fa, "شادومیر", "Shadowmere") else if (zeus) "ZEUS" else tr(fa, "حالت سریع", "Fast mode"), 18.sp, FontWeight.Bold)
+            T(if (fan) tr(fa, "فن میرزا", "Mirza Fan") else if (shadow) tr(fa, "شادومیر", "Shadowmere") else tr(fa, "حالت سریع", "Fast mode"), 18.sp, FontWeight.Bold)
         }
         if (fan) FanCard(busy) { nodes -> run(false, nodes) }
 
@@ -309,21 +271,17 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
                     orbState == 1 -> {}
                     best != null -> connectOrAsk(best.node)
                     fan -> {}
-                    warp -> warpSearch()
                     shadow -> shadowSearch()
-                    zeus -> zeusSearch()
                     else -> run(true)
                 }
             }
             if (special) {
                 Tile(
                     Modifier.fillMaxWidth(), RoundedCornerShape(40.dp),
-                    brush = Brush.verticalGradient(listOf(if (warp) Color(0xFF3A2A10) else if (shadow) Color(0xFF12283F) else if (zeus) Color(0xFF2B1B45) else Color(0xFF3A1416), Color(0xFF15161A))), pad = 4
+                    brush = Brush.verticalGradient(listOf(if (shadow) Color(0xFF12283F) else Color(0xFF3A1416), Color(0xFF15161A))), pad = 4
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (warp) ConnectOrb(orbState, Color(0xFFFFB020), Color(0xFFE58A00), Color(0xFFFFE2A8)) { tap() }
-                        else if (zeus) ConnectOrb(orbState, Color(0xFFB57BFF), Color(0xFF7B3FD1), Color(0xFFE3CCFF)) { tap() }
-                        else if (shadow) ConnectOrb(orbState, Color(0xFF4DA3FF), Color(0xFF2A6FC4), Color(0xFFB8D9FF)) { tap() }
+                        if (shadow) ConnectOrb(orbState, Color(0xFF4DA3FF), Color(0xFF2A6FC4), Color(0xFFB8D9FF)) { tap() }
                         else ConnectOrb(orbState, FanRed, FanRedDeep, Color(0xFFFF9A8F)) { tap() }
                     }
                 }
@@ -353,7 +311,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
 
         if (phase == 2) Bar(prog, Modifier.padding(horizontal = 40.dp))
 
-        if (!warp) Pop(1) { FragmentRow() }
+        Pop(1) { FragmentRow() }
 
         // اپراتور
         Pop(1) {
@@ -372,28 +330,6 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
                             if (sel) Color.White else pal.sub, align = TextAlign.Center)
                     }
                 }
-            }
-        }
-
-        if (zeus) Pop(2) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tile(Modifier.fillMaxWidth(), RoundedCornerShape(24.dp), pad = 14) {
-                    Column {
-                        T("ZEUS PANEL", 15.sp, FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        T(tr(fa, "پنل مدیریت پروکسی روی Cloudflare، ساخته‌ی PANEL_ZEUS. اگر راضی بودی، به مخزنش در گیت‌هاب ستاره بده.",
-                            "A Cloudflare proxy-management panel by PANEL_ZEUS. If you like it, please star its GitHub repo."), 12.sp, FontWeight.Normal, pal.sub)
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            RoundBtn(Icons.Rounded.Star, size = 44, bg = pal.card2, tint = Orange) {
-                                try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/panel-zeus/Z-E-U-S")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
-                            }
-                        }
-                    }
-                }
-                Field(zSub, { zSub = it }, tr(fa, "لینک اشتراک (Subscription) از پنل ZEUS", "Subscription link from your ZEUS panel"), false, androidx.compose.ui.text.input.KeyboardType.Uri)
-                Field(zPanel, { zPanel = it; prefs.edit().putString("zeus_panel", it).apply() }, tr(fa, "آدرس پنل ZEUS خودت", "Your ZEUS panel address"), false, androidx.compose.ui.text.input.KeyboardType.Uri)
-                if (zPanel.startsWith("http")) RoundBtn(Icons.Rounded.Public, size = 48, bg = pal.card, tint = Orange) { showPanel = true }
             }
         }
 
@@ -437,7 +373,7 @@ private fun ConnectPage(tag: String, fan: Boolean, warp: Boolean = false, shadow
                     RoundBtn(Icons.Rounded.Refresh, size = 44, bg = pal.card, tint = Orange, enabled = !busy) { run(false) }
                     Spacer(Modifier.width(8.dp))
                 }
-                if (!fan) RoundBtn(Icons.Rounded.Search, size = 44, enabled = !busy) { if (warp) warpSearch() else if (shadow) shadowSearch() else if (zeus) zeusSearch() else run(true) }
+                if (!fan) RoundBtn(Icons.Rounded.Search, size = 44, enabled = !busy) { if (shadow) shadowSearch() else run(true) }
             }
         }
 
@@ -613,11 +549,7 @@ fun BypassTab() {
         when (pg) {
             1 -> ConnectPage("", false) { page = 0 }
             2 -> ConnectPage("fan", true) { page = 0 }
-            3 -> ConnectPage("warp", false, true) { page = 0 }
-            4 -> TorPage(TorRunner, "Tor", tr(fa, "تور", "Tor")) { page = 0 }
-            6 -> TorPage(app.par.engine.AetherRunner, "Aether", "Aether", true) { page = 0 }
-            5 -> ConnectPage("shadow", false, false, true) { page = 0 }
-            7 -> ConnectPage("zeus", false, false, false, true) { page = 0 }
+            5 -> ConnectPage("shadow", false, true) { page = 0 }
             else -> Box(
                 Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(36.dp))
             ) {
@@ -637,16 +569,7 @@ fun BypassTab() {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pop(0, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, tr(fa, "حالت سریع", "Fast mode")) { page = 1 } }
                         Pop(1, Modifier.weight(1f)) { AppIcon(Icons.Rounded.AutoAwesome, tr(fa, "فن میرزا", "Mirza Fan")) { page = 2 } }
-                        Pop(2, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Cloud, tr(fa, "وارپ", "WARP")) { page = 3 } }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pop(3, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Security, tr(fa, "تور", "Tor")) { page = 4 } }
-                        Pop(4, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Public, tr(fa, "شادومیر", "Shadowmere")) { page = 5 } }
-                        Pop(5, Modifier.weight(1f)) { AppIcon(Icons.Rounded.VpnLock, tr(fa, "اتر", "Aether")) { page = 6 } }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pop(6, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Bolt, "ZEUS") { page = 7 } }
-                        Spacer(Modifier.weight(2f))
+                        Pop(2, Modifier.weight(1f)) { AppIcon(Icons.Rounded.Public, tr(fa, "شادومیر", "Shadowmere")) { page = 5 } }
                     }
                 }
             }
@@ -699,128 +622,4 @@ private fun FragmentRow() {
             }
         }
     )
-}
-
-
-/** «تور» با پل Snowflake؛ همه‌چیز داخل برنامه، بدون اپ دیگه */
-@Composable
-private fun TorPage(tun: app.par.engine.Tunnel, name: String, title: String, aether: Boolean = false, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val fa = LocalFa.current
-    val pal = LocalPal.current
-    val scope = rememberCoroutineScope()
-    val active by ParProxyService.active.collectAsState()
-    val pct by tun.progress.collectAsState()
-    val line by tun.last.collectAsState()
-    var starting by remember { mutableStateOf(false) }
-    var err by remember { mutableStateOf("") }
-    val orbState = if (active == name) 2 else if (starting) 1 else 0
-    val purple = Color(0xFF8E5AB5)
-
-    fun go() {
-        err = ""
-        starting = true
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) { tun.start(ctx) }
-            if (ok) {
-                ParProxyService.start(ctx, name, tun.outbound().toString())
-                delay(2500)
-                if (ParProxyService.active.value == null) err = tr(fa, "VPN بالا نیامد", "VPN did not start")
-            } else err = tr(fa, "وصل نشد", "Could not connect") + ": " + tun.last.value
-            starting = false
-        }
-    }
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        if (res.resultCode == Activity.RESULT_OK) go()
-        else Toast.makeText(ctx, tr(fa, "اجازه داده نشد", "Permission not granted"), Toast.LENGTH_SHORT).show()
-    }
-
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            RoundBtn(Icons.Rounded.ArrowBack, size = 44, bg = pal.card, tint = Orange) { onBack() }
-            Spacer(Modifier.width(12.dp))
-            T(title, 18.sp, FontWeight.Bold)
-        }
-        if (aether) {
-            var m by remember { mutableIntStateOf(app.par.engine.AetherRunner.mode) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(tr(fa, "وارپ", "WARP"), tr(fa, "وارپ + سایفون", "WARP + Psiphon")).forEachIndexed { i, lbl ->
-                    val sel = m == i
-                    Box(
-                        Modifier.weight(1f).clip(CircleShape).background(if (sel) Orange else pal.card)
-                            .clickable { if (orbState == 0) { m = i; app.par.engine.AetherRunner.mode = i } }.padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) { T(lbl, 13.sp, FontWeight.SemiBold, if (sel) Color.White else pal.sub) }
-                }
-            }
-        }
-        Pop(0) {
-            Tile(
-                Modifier.fillMaxWidth(), RoundedCornerShape(40.dp),
-                brush = Brush.verticalGradient(listOf(Color(0xFF2E1B3D), Color(0xFF15161A))), pad = 4
-            ) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    ConnectOrb(orbState, purple, Color(0xFF5E3A80), Color(0xFFD3B4EE)) {
-                        when (orbState) {
-                            2 -> { ParProxyService.stop(ctx); tun.stop() }
-                            1 -> {}
-                            else -> {
-                                val i = VpnService.prepare(ctx)
-                                if (i == null) go() else consent.launch(i)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Box(Modifier.heightIn(min = 26.dp).padding(horizontal = 12.dp).fillMaxWidth().clickable {
-            try {
-                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("log", tun.logText()))
-                Toast.makeText(ctx, tr(fa, "گزارش کپی شد", "Log copied"), Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) { }
-        }, contentAlignment = Alignment.Center) {
-            T(
-                when {
-                    orbState == 2 -> tr(fa, "وصل است", "Connected")
-                    starting -> num(fa, pct) + "٪  " + line.take(90)
-                    err.isNotEmpty() -> err
-                    else -> tr(fa, "برای وصل شدن لمس کن", "Tap to connect")
-                },
-                14.sp, FontWeight.SemiBold, if (orbState == 2) Good else if (err.isNotEmpty()) Bad else pal.sub, align = TextAlign.Center
-            )
-        }
-        if (starting) Bar(pct / 100f, Modifier.padding(horizontal = 40.dp))
-        InfoRow(
-            "", if (aether) tr(fa, "هسته‌ی Aether (همان PattNG): WARP روی MASQUE که شبیه ترافیک عادی وب است. «وارپ + سایفون» ترافیک را از WARP و بعد سایفون رد می‌کند. بار اول پیدا کردن مسیر ممکن است تا چند دقیقه طول بکشد.",
-                "Aether core (same as PattNG): WARP over MASQUE that looks like ordinary web traffic. \"WARP + Psiphon\" chains traffic through WARP then Psiphon. The first route search can take a few minutes.")
-            else tr(fa, "از پل Snowflake استفاده می‌کند. بار اول ممکن است تا دو دقیقه طول بکشد و سرعتش از بقیه‌ی روش‌ها کمتر است؛ در عوض سخت‌تر از همه بسته می‌شود.",
-                "Uses Snowflake bridges. First connect may take up to two minutes and it is slower than other methods, but it is the hardest to block.")
-        )
-    }
-}
-
-
-/** پنل ZEUS خودِ کاربر داخل برنامه (فقط نمایش صفحه‌ی خودش) */
-@Composable
-private fun ZeusPanelDialog(url: String, onClose: () -> Unit) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onClose,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true)
-    ) {
-        Box(Modifier.fillMaxSize().background(Color(0xFF15161A))) {
-            androidx.compose.ui.viewinterop.AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { c ->
-                    android.webkit.WebView(c).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        webViewClient = android.webkit.WebViewClient()
-                        loadUrl(url)
-                    }
-                }
-            )
-            RoundBtn(Icons.Rounded.ArrowBack, size = 44, bg = Color(0xCC15161A), tint = Orange) { onClose() }
-        }
-    }
 }
